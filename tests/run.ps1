@@ -1,0 +1,41 @@
+# Reproduce a run with the printed -Seed, -Cases and -Steps.
+param(
+    [long]$Seed = 20261222,
+    [ValidateRange(1, 1000000)][int]$Cases = 12000,
+    [ValidateRange(4, 4096)][int]$Steps = 64
+)
+$ErrorActionPreference = "Stop"
+$sdk = $env:ANDROID_HOME
+if (-not $sdk) { $sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk" }
+$api = Join-Path $sdk "platforms\android-36\android.jar"
+if (-not (Test-Path -LiteralPath $api)) { throw "Android SDK platform 36 not found" }
+$project = Split-Path -Parent $PSScriptRoot
+$origin = Join-Path $project 'app\src\main\java\cn\smallcircle\recorder\FaceBubble.java'
+$code = Get-ChildItem -LiteralPath "$PSScriptRoot\mocks" -Filter '*.java' | ForEach-Object {$_.FullName}
+$root = (Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath
+$run = Join-Path $root ('.run-' + [guid]::NewGuid().ToString('N'))
+$classes = Join-Path $run 'main'
+$mocks = Join-Path $run 'mocks'
+$timer = [System.Diagnostics.Stopwatch]::StartNew()
+New-Item -ItemType Directory -Path $run | Out-Null
+try {
+    New-Item -ItemType Directory -Path $classes,$mocks | Out-Null
+    # Compile production code against the real SDK. Only the test runtime shadows system classes.
+    javac -encoding UTF-8 -classpath $api -d $classes $origin "$PSScriptRoot\MovementTest.java"
+    if ($LASTEXITCODE -ne 0) {throw 'Compilation failed'}
+    javac -encoding UTF-8 -classpath "$classes;$api" -d $mocks $code
+    if ($LASTEXITCODE -ne 0) {throw 'Mock compilation failed'}
+    java -ea -cp "$classes;$api" cn.smallcircle.recorder.MovementTest
+    if ($LASTEXITCODE -ne 0) {throw 'Size or bounds test failed'}
+    java -ea -cp "$mocks;$classes;$api" cn.smallcircle.recorder.PositionTest
+    if ($LASTEXITCODE -ne 0) {throw 'Position test failed'}
+    java -ea -Xmx128m -cp "$mocks;$classes;$api" cn.smallcircle.recorder.DragStressTest $Seed $Cases $Steps
+    if ($LASTEXITCODE -ne 0) {throw "Stress test failed. Re-run with -Seed $Seed -Cases $Cases -Steps $Steps"}
+    Write-Output ('Compile and test time: {0:F3}s' -f $timer.Elapsed.TotalSeconds)
+} finally {
+    # Delete only the current run's freshly created directory below this tests folder.
+    $resolved = (Resolve-Path -LiteralPath $run).ProviderPath
+    if ($resolved -ne $run -or (Split-Path -Parent $resolved) -ne $root -or
+        (Split-Path -Leaf $resolved) -notmatch '^\.run-[a-f0-9]{32}$') {throw 'Unexpected test output path'}
+    Remove-Item -LiteralPath $resolved -Recurse -Force
+}

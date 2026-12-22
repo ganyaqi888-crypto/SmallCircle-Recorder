@@ -1,0 +1,4 @@
+<resources>
+    <string name="elapsed_live">录制中　%1$s</string>
+    <string name="elapsed_paused">已暂停　%1$s</string>
+</resources>
