@@ -10,7 +10,8 @@ if (-not $sdk) { $sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk" }
 $api = Join-Path $sdk "platforms\android-36\android.jar"
 if (-not (Test-Path -LiteralPath $api)) { throw "Android SDK platform 36 not found" }
 $project = Split-Path -Parent $PSScriptRoot
-$origin = Join-Path $project 'app\src\main\java\cn\smallcircle\recorder\FaceBubble.java'
+$source = Join-Path $project 'app\src\main\java\cn\smallcircle\recorder'
+$origin = 'FaceBubble.java','CameraGroup.java','HoldGesture.java' | ForEach-Object { Join-Path $source $_ }
 $code = Get-ChildItem -LiteralPath "$PSScriptRoot\mocks" -Filter '*.java' | ForEach-Object {$_.FullName}
 $root = (Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath
 $run = Join-Path $root ('.run-' + [guid]::NewGuid().ToString('N'))
@@ -29,6 +30,8 @@ try {
     if ($LASTEXITCODE -ne 0) {throw 'Size or bounds test failed'}
     java -ea -cp "$mocks;$classes;$api" cn.smallcircle.recorder.PositionTest
     if ($LASTEXITCODE -ne 0) {throw 'Position test failed'}
+    java -ea -cp "$mocks;$classes;$api" cn.smallcircle.recorder.ControlsTest
+    if ($LASTEXITCODE -ne 0) {throw 'Camera group or gestures failed'}
     java -ea -Xmx128m -cp "$mocks;$classes;$api" cn.smallcircle.recorder.DragStressTest $Seed $Cases $Steps
     if ($LASTEXITCODE -ne 0) {throw "Stress test failed. Re-run with -Seed $Seed -Cases $Cases -Steps $Steps"}
     Write-Output ('Compile and test time: {0:F3}s' -f $timer.Elapsed.TotalSeconds)

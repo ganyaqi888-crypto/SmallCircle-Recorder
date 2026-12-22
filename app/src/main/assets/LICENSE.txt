@@ -1,0 +1,27 @@
+小圆录屏 SmallCircle Recorder 非商业许可 1.0
+SmallCircle Recorder Non-Commercial License 1.0
+
+Copyright (c) 2026 SmallCircle Recorder contributors
+
+一、适用范围
+本许可适用于小圆录屏自 v0.3.0 起以本许可发布的新增内容、修改及整体发行版，包括源代码、安装包、文档和项目示意素材，但各自另有许可的部分除外。
+
+二、非商业许可
+在遵守以下条件的前提下，权利人允许任何人免费、非独占地为非商业目的使用、研究、复制、修改及免费分享本版软件。分发原版或修改版时须保留版权声明、本许可全文、非商业使用提示和适用的第三方声明。修改版还须说明所做的改动，不得冒充官方版本。
+
+三、禁止商用
+未经权利人另行书面授权，禁止将本版软件、源代码、安装包或其修改版用于直接或间接获取商业利益或金钱报酬的活动。禁止的用途包括售卖、付费下载、商业捆绑、植入广告获利、为商业产品或服务提供录屏功能、收费代录、商业推广和企业经营活动中的使用。不得通过改名、换标、重新打包或免费附送规避限制。商业授权可通过本项目维护者另行洽谈。
+
+四、历史版本及独立权利
+本许可不改变 v0.2.0 已依据 MIT 许可授予的权利。该版本的原始代码仍按其原有条款使用，相应声明见 app/src/main/assets/NOTICE-MIT-v0.2.0.txt。Gradle Wrapper 等第三方组件继续适用各自许可。权利人不因本许可取得用户录制内容的所有权。
+
+五、责任限制
+本软件按现状提供。在适用法律允许的范围内，权利人不作明示或默示的保证，亦不对因使用本软件产生的损失承担责任。未遵守本许可时，本许可所授予的权利终止。未明确授予的权利均予保留。
+
+English summary
+
+The Chinese text above governs. This license covers new material, modifications and the combined release distributed under these terms from v0.3.0 onward. You may use, study, copy, modify and share it free of charge for non-commercial purposes only. Keep the copyright notices, this license, the non-commercial notice and applicable third-party notices. Identify changes and do not misrepresent modified builds as official.
+
+Commercial use requires separate written permission. This includes selling, paid downloads, commercial bundling, monetization with ads, commercial integrations, paid recording services, business operations and commercial promotion. Rebranding or distributing a free copy as part of a commercial offer does not remove these conditions.
+
+Prior MIT grants for v0.2.0 and separate third-party licenses remain intact. This license claims no ownership of your recordings. The software is provided as is without warranties or liability to the extent permitted by law. Rights under this license terminate upon breach. All other rights are reserved.

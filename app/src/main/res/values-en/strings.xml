@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">SmallCircle Recorder</string>
+    <string name="elapsed_live">Recording　%1$s</string>
+    <string name="elapsed_paused">Paused　%1$s</string>
+</resources>

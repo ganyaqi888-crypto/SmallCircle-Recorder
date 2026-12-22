@@ -38,7 +38,10 @@ import android.view.Display;
 import android.view.Surface;
 import android.widget.Toast;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -48,8 +51,23 @@ public final class CaptureService extends Service {
     static final String STOP = "cn.smallcircle.recorder.STOP";
     static final String TOGGLE = "cn.smallcircle.recorder.TOGGLE";
     static volatile boolean active, paused, recording;
-    static volatile boolean usingCamera, usingMic;
-    static volatile int selectedSize;
+    static volatile int cameraMode, soundMode;
+    static volatile int[] windowSizes = {22, 22};
+    static volatile float[] lensZoom = {1f,1f};
+    // The activity and camera overlays run on the same main looper. Do not queue
+    // a service restart for every SeekBar change or keep a stopped service alive.
+    private static java.lang.ref.WeakReference<CameraGroup> currentGroup =
+            new java.lang.ref.WeakReference<>(null);
+    static void updateZoom(float[] values) {
+        CameraGroup current = currentGroup.get();
+        if (current == null || !recording) return;
+        lensZoom = values.clone();
+        current.setZoomRatios(lensZoom);
+    }
+    static void updateWindows(int size) {
+        CameraGroup current = currentGroup.get();
+        if (current != null && recording) current.setSizePreset(size);
+    }
     static volatile String lastMessage = "";
     static volatile Uri lastUri;
     private static long accrued, runningFrom = -1;
@@ -74,9 +92,9 @@ public final class CaptureService extends Service {
     private final HandlerThread thread = new HandlerThread("MP4");
     private final long session = SystemClock.elapsedRealtimeNanos();
     private Handler worker;
-    private boolean owner, destroyed, registered, mic, camera, togglePending;
+    private boolean owner, destroyed, registered, togglePending;
     private volatile boolean ending;
-    private FaceBubble bubble;
+    private CameraGroup group;
     private MediaProjection projection;
     private final DisplayMetrics metrics = new DisplayMetrics();
     private final Runnable timeout = () -> finish("录屏启动超时，请检查摄像头和录屏授权");
@@ -96,6 +114,29 @@ public final class CaptureService extends Service {
     private Uri pending;
     private ParcelFileDescriptor output;
     private boolean started;
+    private RecorderAudio audio;
+    private File rawVideo;
+    private boolean audioStarted;
+    private volatile String audioWarning = "";
+
+    // Reserve one additional copy for the final MP4 plus room for AAC and filesystem metadata.
+    private static final long RESERVE = 48L * 1024 * 1024;
+    private final Runnable checkStorage = new Runnable() {
+        @Override public void run() {
+            if (ending || rawVideo == null) return;
+            try {
+                long bytes = rawVideo.length();
+                if (new android.os.StatFs(rawVideo.getParentFile().getAbsolutePath()).getAvailableBytes()
+                        < bytes + bytes / 8 + RESERVE) {
+                    main.post(() -> finish("剩余空间不足"));
+                    return;
+                }
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Cannot monitor available storage", e);
+            }
+            worker.postDelayed(this, 3000);
+        }
+    };
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
@@ -118,9 +159,14 @@ public final class CaptureService extends Service {
         paused = recording = false;
         lastUri = null;
         lastMessage = "正在准备录屏";
-        mic = usingMic = command.getBooleanExtra("mic", false);
-        camera = usingCamera = command.getBooleanExtra("camera", false);
-        selectedSize = command.getIntExtra("size", 22);
+        cameraMode = command.getIntExtra("mode", 0);
+        soundMode = command.getIntExtra("sound", 0);
+        if (cameraMode < 0 || cameraMode > 3) cameraMode = 0;
+        if (soundMode < 0 || soundMode > 3) soundMode = 0;
+        int[] sizes = command.getIntArrayExtra("sizes");
+        sizes = sizes != null && sizes.length == 2 ? sizes.clone() : new int[]{22, 22};
+        for (int i = 0; i < 2; i++) sizes[i] = Math.max(12, Math.min(50, sizes[i]));
+        windowSizes = sizes;
         try {
             enterForeground();
             Intent grant = Build.VERSION.SDK_INT >= 33
@@ -135,12 +181,21 @@ public final class CaptureService extends Service {
             else registerReceiver(screenOff, filter);
             registered = true;
             main.postDelayed(timeout, 15000);
-            if (camera) {
-                int size = selectedSize;
-                bubble = new FaceBubble(this, size == 28 || size == 34 ? size : 22,
-                        this::begin, () -> finish(recording ? "摄像头已中断" : "无法开启前置摄像头，请检查相机和悬浮窗权限"));
-                bubble.setPosition(command.getFloatExtra("u", -1f), command.getFloatExtra("v", -1f));
-                bubble.show();
+            if (cameraMode != 0) {
+                float[] positions = command.getFloatArrayExtra("positions");
+                float[] zoom = command.getFloatArrayExtra("zoom");
+                if (positions == null || positions.length != 4) positions = new float[]{-1f,-1f,-1f,-1f};
+                if (zoom == null || zoom.length != 2) zoom = new float[]{1f,1f};
+                group = new CameraGroup(this, cameraMode, sizes, positions, this::begin,
+                        () -> finish(recording ? "摄像头已中断" : cameraMode == 3
+                                ? "无法同时开启前后摄像头，请检查权限或尝试单摄"
+                                : "无法开启摄像头，请检查相机和悬浮窗权限"),
+                        () -> setPaused(true), () -> setPaused(false),
+                        () -> finish(null), () -> paused);
+                lensZoom=zoom.clone();
+                currentGroup=new java.lang.ref.WeakReference<>(group);
+                group.setZoomRatios(lensZoom);
+                group.show();
             } else {
                 begin();
             }
@@ -158,8 +213,8 @@ public final class CaptureService extends Service {
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
         int types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
         if (Build.VERSION.SDK_INT >= 30) {
-            if (camera) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
-            if (mic) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+            if (cameraMode != 0) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+            if (soundMode == 1 || soundMode == 3) types |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
         }
         startForeground(NOTIFICATION, buildNotification(), types);
     }
@@ -175,8 +230,9 @@ public final class CaptureService extends Service {
     private Notification buildNotification() {
         Intent open = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        String summary = camera ? "屏幕和前置摄像头" : "屏幕";
-        summary += mic ? " · 含麦克风声音" : " · 无声";
+        String summary = new String[]{"屏幕", "屏幕和前置摄像头", "屏幕和后置摄像头", "屏幕和前后双摄"}[cameraMode];
+        summary += " · " + (audioWarning.isEmpty()
+                ? new String[]{"无声","麦克风","内部声音","内部声音和麦克风"}[soundMode] : audioWarning);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.presence_video_online)
                 .setContentTitle(lastMessage).setContentText(summary)
@@ -259,6 +315,14 @@ public final class CaptureService extends Service {
         return new Size((int) (w * scale) / 16 * 16, (int) (h * scale) / 16 * 16);
     }
 
+    private ParcelFileDescriptor openVideo() throws IOException {
+        ParcelFileDescriptor file = rawVideo == null ? getContentResolver().openFileDescriptor(pending, "rwt")
+                : ParcelFileDescriptor.open(rawVideo,
+                        ParcelFileDescriptor.MODE_READ_WRITE | ParcelFileDescriptor.MODE_TRUNCATE);
+        if (file == null) throw new IOException("Cannot open video output");
+        return file;
+    }
+
     private void encode() {
         if (ending) return;
         String error = "无法创建视频，请检查手机存储空间";
@@ -272,11 +336,24 @@ public final class CaptureService extends Service {
             pending = getContentResolver().insert(
                     MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values);
             if (pending == null) throw new IOException("Could not reserve media entry");
-            output = getContentResolver().openFileDescriptor(pending, "rw");
-            if (output == null) throw new IOException("Could not open media file");
+            if (soundMode >= 2) {
+                File base = getExternalFilesDir(Environment.DIRECTORY_MOVIES);
+                File dir = new File(base != null ? base : getNoBackupFilesDir(), "待恢复录屏");
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create work directory");
+                if (new android.os.StatFs(dir.getAbsolutePath()).getAvailableBytes() < RESERVE)
+                    throw new IOException("Insufficient workspace");
+                rawVideo = File.createTempFile("小圆录屏_" + stamp + "_", ".mp4", dir);
+            }
+            output = openVideo();
             if (ending) return;
-
-            error = mic ? "无法启动录制，请检查麦克风是否被占用或尝试关闭麦克风" : "无法启动视频编码，请重新尝试";
+            if (rawVideo != null) {
+                error = soundMode == 3 ? "无法准备内部声音和麦克风，请检查录音权限或尝试单一音源"
+                        : "无法准备内部声音，请检查录音权限或换用麦克风";
+                audio = new RecorderAudio(this, projection, soundMode == 3);
+                audio.prepare();
+            }
+            if (ending) return;
+            error = soundMode == 1 ? "无法启动录制，请检查麦克风是否被占用或尝试关闭麦克风" : "无法启动视频编码，请重新尝试";
             Size size = captureSize();
             try {
                 startEncoder(size);
@@ -287,12 +364,26 @@ public final class CaptureService extends Service {
                 if (virtualDisplay != null) virtualDisplay.setSurface(null);
                 releaseEncoder();
                 if (ending) return;
-                output = getContentResolver().openFileDescriptor(pending, "rwt");
-                if (output == null) throw new IOException("Cannot prepare replacement output");
+                output = openVideo();
                 startEncoder(reducedSize(Math.min(size.getWidth(), size.getHeight()) > 720 ? 720 : 480));
             }
             if (!started) return;
             long at = SystemClock.elapsedRealtime();
+            if (audio != null && !ending) {
+                try {
+                    audio.start();
+                    audioStarted = true;
+                    String warning = audio.startWarning();
+                    if (warning != null && !warning.isEmpty()) warnAudio(warning);
+                } catch (Exception e) {
+                    Log.w(TAG, "Audio capture did not start", e);
+                    audioStarted = false;
+                    warnAudio("声音启动失败，正在无声录屏");
+                    safe(audio::close);
+                    audio = null;
+                }
+                worker.postDelayed(checkStorage, 3000);
+            }
             main.post(() -> {
                 if (ending) return;
                 main.removeCallbacks(timeout);
@@ -302,7 +393,7 @@ public final class CaptureService extends Service {
             });
         } catch (Exception e) {
             Log.w(TAG, "Encoder startup failed", e);
-            final String message = e instanceof DisplayFailure || e instanceof SecurityException
+            final String message = e instanceof DisplayFailure || (e instanceof SecurityException && audio == null)
                     ? "授权不可用，请检查权限并重新选择整个屏幕" : error;
             main.post(() -> finish(message));
         }
@@ -317,7 +408,7 @@ public final class CaptureService extends Service {
         if (ending) return;
         int w = size.getWidth(), h = size.getHeight();
         recorder = Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(this) : new MediaRecorder();
-        if (mic) recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+        if (soundMode == 1) recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
         recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE);
         recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
         recorder.setOutputFile(output.getFileDescriptor());
@@ -325,7 +416,7 @@ public final class CaptureService extends Service {
         recorder.setVideoFrameRate(FPS);
         recorder.setVideoEncodingBitRate(Math.max(2_000_000, Math.min(10_000_000, w * h * 4)));
         recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
-        if (mic) {
+        if (soundMode == 1) {
             recorder.setAudioChannels(1);
             recorder.setAudioSamplingRate(44100);
             recorder.setAudioEncodingBitRate(128000);
@@ -373,21 +464,37 @@ public final class CaptureService extends Service {
         output = null;
     }
 
-    private void toggle() {
-        if (ending || !recording || togglePending) return;
+    private void warnAudio(String warning) {
+        audioWarning = warning;
+        main.post(() -> {
+            if (ending) return;
+            safe(() -> Toast.makeText(getApplicationContext(), warning, Toast.LENGTH_LONG).show());
+            if (recording) update(lastMessage);
+        });
+    }
+
+    private void toggle() { setPaused(!paused); }
+
+    private void setPaused(boolean pause) {
+        if (ending || !recording || togglePending || paused == pause) return;
         togglePending = true;
-        boolean pause = !paused;
         worker.post(() -> {
             if (ending) return;
             try {
-                if (pause) recorder.pause();
-                else recorder.resume();
+                if (pause) {
+                    if (audioStarted) audio.pause();
+                    recorder.pause();
+                } else {
+                    recorder.resume();
+                    if (audioStarted && !ending) audio.resume();
+                }
                 long at = SystemClock.elapsedRealtime();
                 main.post(() -> {
                     if (ending) return;
                     timer(at, !pause, false);
                     togglePending = false;
                     paused = pause;
+                    if(group!=null)group.indicatePaused(pause);
                     update(pause ? "录屏已暂停" : "正在录屏");
                 });
             } catch (RuntimeException e) {
@@ -404,25 +511,40 @@ public final class CaptureService extends Service {
     private void finish(String reason, boolean projectionStopped) {
         if (ending || !owner) return;
         ending = true;
+        currentGroup.clear();
+        boolean shouldDrain = !projectionStopped && recording && soundMode >= 2;
         timer(SystemClock.elapsedRealtime(), false, false);
         recording = paused = false;
         main.removeCallbacks(timeout);
         if (registered) safe(() -> unregisterReceiver(screenOff));
         if (projection != null) {
             safe(() -> projection.unregisterCallback(callback));
-            if (!projectionStopped) safe(projection::stop);
+            // Let playback capture drain before revoking its grant. Bound this wait even
+            // if the audio driver hangs. A system-initiated stop has already revoked it.
+            if (shouldDrain) main.postDelayed(stopProjection, 2500);
+            else if (!projectionStopped) safe(projection::stop);
         }
-        if (bubble != null) safe(bubble::close);
         if (worker == null) {
+            if (group != null) safe(group::close);
             complete(reason == null ? "已取消录屏" : reason, null);
         } else {
+            worker.removeCallbacks(checkStorage);
+            worker.post(() -> save(reason, shouldDrain));
+            if (group != null) safe(group::close);
             update("正在保存视频");
-            worker.post(() -> save(reason));
         }
     }
 
-    private void save(String reason) {
+    private boolean projectionReleased;
+    private final Runnable stopProjection = () -> {
+        if (projectionReleased || projection == null) return;
+        projectionReleased = true;
+        safe(projection::stop);
+    };
+
+    private void save(String reason, boolean shouldDrain) {
         boolean finalized = false;
+        if (audioStarted) safe(audio::pause);
         if (started) {
             try {
                 recorder.stop();
@@ -432,16 +554,30 @@ public final class CaptureService extends Service {
             }
         }
         if (virtualDisplay != null) safe(virtualDisplay::release);
+        if (audioStarted) safe(audio::finish);
+        if (shouldDrain) main.post(stopProjection);
         long bytes = -1;
         if (output != null) {
             try { bytes = output.getStatSize(); }
             catch (RuntimeException e) { Log.w(TAG, "Cannot read media size", e); }
         }
         releaseEncoder();
+        if (rawVideo != null) bytes = rawVideo.length();
         String message = reason == null ? "已取消录屏" : reason;
         boolean published = false;
         Check check = Check.EMPTY;
-        if (started && pending != null) {
+        boolean exportFailed = false;
+        if (started && pending != null && rawVideo != null && bytes != 0) {
+            try {
+                exportTracks();
+            } catch (Exception e) {
+                Log.w(TAG, "Cannot export original video", e);
+                exportFailed = true;
+                message = "导出失败，原片保留在应用专属目录「待恢复录屏」";
+            }
+        }
+        if (audio != null) safe(audio::close);
+        if (started && pending != null && !exportFailed) {
             try {
                 check = verifyVideo();
             } catch (Exception e) {
@@ -462,18 +598,51 @@ public final class CaptureService extends Service {
                 published = true;
                 message = reason == null ? "已保存到相册「小圆录屏」" : reason + "，已保存录制片段";
                 if (check == Check.UNKNOWN || !finalized) message = "录制文件已保留，可能不完整，请回放检查";
-                else if (mic && check == Check.SILENT) message += "，未检测到音轨";
+                if (!audioWarning.isEmpty()) message += "，" + audioWarning;
+                else if (soundMode != 0 && check == Check.SILENT) message += "，未检测到音轨";
             } catch (Exception e) {
                 Log.w(TAG, "MediaStore publication failed", e);
-                message = "未能将录屏加入相册，请检查存储空间";
+                message = rawVideo == null ? "未能将录屏加入相册，请检查存储空间"
+                        : "未能加入相册，原片保留在应用专属目录「待恢复录屏」";
             }
         } else if (pending != null) {
             safe(() -> getContentResolver().delete(pending, null, null));
+        }
+        // A private master is expendable only after a successful export or before
+        // recording begins. A failed export must never discard the sole good copy.
+        if (rawVideo != null && ((published && check != Check.UNKNOWN) || !started || bytes == 0)) {
+            safe(() -> {
+                if (!rawVideo.delete() && rawVideo.exists()) Log.w(TAG, "Cannot remove private working copy");
+            });
         }
         final String result = message;
         final Uri uri = published ? pending : null;
         thread.quitSafely();
         main.post(() -> complete(result, uri));
+    }
+
+    private void exportTracks() throws IOException {
+        if (audioStarted) {
+            boolean muxed = false;
+            try (ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(pending, "rwt")) {
+                if (fd != null) muxed = audio.mux(rawVideo, fd);
+            } catch (IOException | RuntimeException e) {
+                Log.w(TAG, "Audio mux failed, retaining original video", e);
+                muxed = false;
+            }
+            String warning = audio.warning();
+            if (warning != null && !warning.isEmpty()) audioWarning = warning;
+            if (muxed) return;
+        }
+        // A failed mux may have written a partial MP4. Truncate that target only.
+        ParcelFileDescriptor fd = getContentResolver().openFileDescriptor(pending, "rwt");
+        if (fd == null) throw new IOException("Cannot open destination");
+        try (OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(fd)) {
+            if (Files.copy(rawVideo.toPath(), out) != rawVideo.length()) throw new IOException("Incomplete copy");
+            out.flush();
+            fd.getFileDescriptor().sync();
+        }
+        audioWarning = "音轨不可用，已保留无声视频";
     }
 
     private enum Check { EMPTY, SILENT, WITH_AUDIO, UNKNOWN }

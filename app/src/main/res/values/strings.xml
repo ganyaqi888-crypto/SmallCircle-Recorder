@@ -1,4 +1,7 @@
 <resources>
+    <string name="app_name">小圆录屏</string>
+    <string name="scale_value" translatable="false">%1$.1f×</string>
+    <string name="setup_summary" translatable="false">%1$s　·　%2$s</string>
     <string name="elapsed_live">录制中　%1$s</string>
     <string name="elapsed_paused">已暂停　%1$s</string>
 </resources>

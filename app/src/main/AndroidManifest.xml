@@ -10,8 +10,9 @@
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.concurrent" android:required="false"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-    <application android:label="小圆录屏" android:theme="@style/AppTheme" android:allowBackup="false"
+    <application android:label="@string/app_name" android:theme="@style/AppTheme" android:allowBackup="false"
         android:dataExtractionRules="@xml/backup_rules" android:fullBackupContent="false"
         android:icon="@drawable/logo" android:hardwareAccelerated="true" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true"

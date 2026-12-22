@@ -33,6 +33,7 @@ import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewOutlineProvider;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -44,6 +45,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 /** One main-thread instance per preview or recording. close() is terminal and idempotent. */
 // Coordinates are always physical pixels from the left, including in RTL locales.
@@ -57,7 +59,14 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Context context;
     private final DisplayManager displays;
-    private final int percent;
+    private int percent;
+    private CameraGroup group;
+    private int index;
+    private float zoom = 1f;
+    private HoldGesture hold;
+    private float pinchStart, centerX, centerY;
+    private int pinchPercent;
+    private boolean measured;
     private final Runnable onReady, onError;
     private final Runnable timeout = this::fail;
     private final View.OnLayoutChangeListener resize = (v,l,t,r,b,ol,ot,or,ob) -> layout();
@@ -98,6 +107,55 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
     float getU() { return u; }
     float getV() { return v; }
 
+    void bind(CameraGroup group,int index) {
+        this.group = group;
+        this.index = index;
+    }
+
+    void controls(Runnable pause,Runnable resume,Runnable stop,BooleanSupplier paused) {
+        hold = new HoldGesture(main,ViewConfiguration.get(bubble.getContext()).getScaledTouchSlop(),
+                pause,resume,stop,paused);
+    }
+
+    void setZoomRatio(float zoom) { this.zoom = zoom; transform(); }
+    void cancelHold() { if (hold!=null) hold.cancel(); }
+
+    void setPercent(int value) {
+        percent=Math.max(12,Math.min(50,value));
+        if (!closed && attached) { layout(); sync(); }
+    }
+
+    void indicatePaused(boolean paused, boolean feedback) {
+        if (closed || !attached || host!=null) return;
+        if (bubble.getForeground() instanceof GradientDrawable) {
+            ((GradientDrawable)bubble.getForeground()).setStroke(dp(paused?4:2),
+                    paused ? 0xffffb333 : Color.WHITE);
+        }
+        if(feedback)bubble.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+    }
+
+    private void sync() {
+        if (group != null) group.changed(index,percent,u,v);
+    }
+
+    boolean measured() { return measured; }
+
+    void separateFrom(FaceBubble front) {
+        if (x >= front.x+front.side || front.x >= x+side ||
+                y >= front.y+front.side || front.y >= y+side) return;
+        // Move the rear feed to the corner furthest from the front one.
+        u = front.x > front.maxX/2 ? 0f : 1f;
+        v = front.y > front.maxY/2 ? 0f : 1f;
+        layout();
+        sync();
+        if (x < front.x+front.side && front.x < x+side &&
+                y < front.y+front.side && front.y < y+side) {
+            front.setPosition(1f-u,1f-v);
+            front.layout();
+            front.sync();
+        }
+    }
+
     private void mount(FrameLayout box) {
         if (closed || bubble != null) return;
         try {
@@ -122,6 +180,7 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
                     u = bottom ? 0f : 1f;
                     v = right ? 1f : 0f;
                     FaceBubble.this.layout();
+                    sync();
                     return true;
                 }
                 // Touch input only drags. Reserve discrete activation for accessibility
@@ -131,7 +190,7 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
                     return touch(this,e);
                 }
             };
-            bubble.setContentDescription("前置摄像头，按住拖动");
+            bubble.setContentDescription((index == 0 ? "前置" : "后置")+"摄像头，拖动移动，双指缩放圆窗");
             bubble.setOutlineProvider(new ViewOutlineProvider() {
                 @Override public void getOutline(View v, Outline o) {
                     o.setOval(0, 0, v.getWidth(), v.getHeight());
@@ -209,7 +268,10 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
             width = frame.isEmpty() ? screen.x : frame.width();
             height = frame.isEmpty() ? screen.y - dp(72) : frame.height();
         }
+        measured = width > 0 && height > 0;
         side = diameter(Math.min(screen.x, screen.y), percent, dp(48), width, height);
+        if (group != null && group.dual() && measured)
+            side = Math.min(side, Math.max(1,Math.max(width,height)/2));
         maxX = Math.max(0, width - side);
         maxY = Math.max(0, height - side);
         if (overlay != null) {
@@ -217,9 +279,36 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
         } else if (attached && bubble.getLayoutParams().width != side) {
             bubble.setLayoutParams(new FrameLayout.LayoutParams(side, side, Gravity.LEFT | Gravity.TOP));
         }
-        place(u < 0f ? maxX - dp(14) : Math.round(u * maxX),
+        int defaultX = index==1 && group!=null && group.dual() ? dp(14) : maxX-dp(14);
+        place(u < 0f ? defaultX : Math.round(u * maxX),
                 v < 0f ? Math.min(maxY / 2, dp(14)) : Math.round(v * maxY));
+        if (group != null) group.initialLayout();
         transform();
+    }
+
+    private float distance(MotionEvent e) {
+        return (float)Math.hypot(e.getRawX(1)-e.getRawX(0),e.getRawY(1)-e.getRawY(0));
+    }
+
+    private void startPinch(MotionEvent e) {
+        pinchStart=Math.max(1f,distance(e));
+        pinchPercent=percent;
+        centerX=x+side/2f;
+        centerY=y+side/2f;
+    }
+
+    private void pinch(MotionEvent e) {
+        if (pinchStart==0f) { startPinch(e); return; }
+        int next=Math.max(12,Math.min(50,Math.round(pinchPercent*distance(e)/pinchStart)));
+        if (next==percent) return;
+        percent=next;
+        layout();
+        place(Math.round(centerX-side/2f),Math.round(centerY-side/2f));
+        if (maxX>0) u=(float)x/maxX;
+        if (maxY>0) v=(float)y/maxY;
+        if (u<0) u=index==1 && group!=null && group.dual()?0f:1f;
+        if (v<0) v=0f;
+        sync();
     }
 
     private boolean touch(View view, MotionEvent e) {
@@ -229,8 +318,21 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
                 if (host != null) host.requestDisallowInterceptTouchEvent(true);
                 downX = e.getRawX(); downY = e.getRawY();
                 startX = x; startY = y;
+                pinchStart=0f;
+                if (hold!=null && host==null && (group==null || group.beginTouch(index)))
+                    hold.begin(e.getEventTime());
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (hold!=null) hold.cancel();
+                if (e.getPointerCount()==2) startPinch(e);
                 break;
             case MotionEvent.ACTION_MOVE:
+                if (e.getPointerCount()>1) {
+                    if (hold!=null) hold.cancel();
+                    if (e.getPointerCount()==2) pinch(e);
+                    break;
+                }
+                if (hold!=null && hold.stationary(e.getRawX()-downX,e.getRawY()-downY)) break;
                 int oldX = x, oldY = y;
                 place(startX + Math.round(e.getRawX() - downX), startY + Math.round(e.getRawY() - downY));
                 if (x != oldX || y != oldY) {
@@ -238,17 +340,30 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
                     // existing choice on that axis until the next size change.
                     u = maxX > 0 ? (float) x / maxX : (u < 0f ? 1f : u);
                     v = maxY > 0 ? (float) y / maxY : (v < 0f ? 0f : v);
+                    sync();
                 }
                 break;
             case MotionEvent.ACTION_POINTER_UP:
-                if (e.getActionIndex() == 0 && e.getPointerCount() > 1) {
-                    downX = e.getRawX(1); downY = e.getRawY(1);
+                if (hold!=null) hold.cancel();
+                if(host!=null && pinchStart!=0 && group!=null) group.onPreviewResize();
+                if ((pinchStart>0 || e.getActionIndex()==0) && e.getPointerCount()>1) {
+                    int remaining=e.getActionIndex()==0 ? 1 : 0;
+                    downX = e.getRawX(remaining); downY = e.getRawY(remaining);
                     startX = x; startY = y;
                 }
+                pinchStart=0f;
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 if (host != null) host.requestDisallowInterceptTouchEvent(false);
+                if (host!=null && pinchStart!=0 && group!=null) group.onPreviewResize();
+                pinchStart=0f;
+                if (hold!=null) {
+                    if (group!=null) group.endTouch(index);
+                    if (e.getActionMasked()==MotionEvent.ACTION_UP
+                            && hold.stationary(e.getRawX()-downX,e.getRawY()-downY)) hold.release(e.getEventTime());
+                    else hold.cancel();
+                }
                 break;
         }
         return true;
@@ -287,7 +402,7 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
         float h = swap ? size.getWidth() : size.getHeight();
         float center = side / 2f;
         Matrix matrix = new Matrix();
-        matrix.setScale(w / Math.min(w,h), h / Math.min(w,h), center, center);
+        matrix.setScale(zoom*w / Math.min(w,h), zoom*h / Math.min(w,h), center, center);
         matrix.postRotate(-90f * display.getRotation(), center, center);
         preview.setTransform(matrix);
     }
@@ -319,6 +434,13 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
         if (stream != null && stream.texture == texture) {
             stopStream();
             if (!closed) {
+                // A replacement surface would need a new pair of concurrent sessions.
+                // End the group instead of silently leaving a single camera running.
+                if (group != null && group.dual()) {
+                    main.post(this::fail);
+                    CAMERA.execute(texture::release);
+                    return false;
+                }
                 main.removeCallbacks(timeout);
                 main.postDelayed(timeout, 8000);
             }
@@ -344,6 +466,7 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
     void close() {
         if (closed) return;
         closed = true;
+        if (hold!=null) hold.cancel();
         main.removeCallbacksAndMessages(null);
         stopStream();
         if (displays != null) displays.unregisterDisplayListener(this);
@@ -394,9 +517,11 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
             if (stopped) return;
             try {
                 CameraManager manager = context.getSystemService(CameraManager.class);
-                for (String id : manager.getCameraIdList()) {
+                String chosen = group == null ? null : group.cameraId(manager,index);
+                if (group != null && chosen == null) { error(); return; }
+                for (String id : chosen==null ? manager.getCameraIdList() : new String[]{chosen}) {
                     CameraCharacteristics c = manager.getCameraCharacteristics(id);
-                    if (!Integer.valueOf(CameraCharacteristics.LENS_FACING_FRONT)
+                    if (!Integer.valueOf(index==0?CameraCharacteristics.LENS_FACING_FRONT:CameraCharacteristics.LENS_FACING_BACK)
                             .equals(c.get(CameraCharacteristics.LENS_FACING))) continue;
                     StreamConfigurationMap map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
                     if (map == null) continue;
@@ -422,6 +547,13 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
         @Override public void onOpened(CameraDevice camera) {
             if (stopped) { camera.close(); return; }
             device = camera;
+            if (group==null) configure();
+            else group.opened(index,this::configure);
+        }
+
+        private void configure() {
+            if (stopped) return;
+            CameraDevice camera=device;
             try {
                 OutputConfiguration output = new OutputConfiguration(target);
                 if (Build.VERSION.SDK_INT >= 33) output.setMirrorMode(OutputConfiguration.MIRROR_MODE_AUTO);

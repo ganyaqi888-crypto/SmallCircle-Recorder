@@ -1,67 +1,77 @@
 # 小圆录屏 · SmallCircle Recorder
 
-**一边录手机屏幕，一边用前置摄像头出镜。** 教别人使用 App、演示产品，或者给家人讲解手机设置时，观众既能看清每一步操作，也能看到你的表情。小圆窗挡住了按钮，用手指拖开就好。
+录一段手机教程，让观众同时看到屏幕操作、你的表情和桌上的实物。选择前后双摄后，自拍和后置画面各占一个小圆窗。哪个挡住了操作，就把它拖到别处。
 
-[**下载 Android 安装包 · v0.2.0**](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.2.0/SmallCircle-v0.2.0.apk)　·　[版本说明与校验值](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/tag/v0.2.0)　·　[8 秒效果演示](docs/demo.mp4)
+[**下载 Android 试用版 v0.3.0**](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.3.0/SmallCircle-v0.3.0.apk)　·　[更新说明](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/tag/v0.3.0)　·　[校验值](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.3.0/SHA256SUMS.txt)　·　[测试记录](docs/TESTING.md)
 
-Android 10 及以上 · 本地 MP4 · 无需注册 · 无联网权限 · MIT 开源
+**仅限非商业使用 · Non-commercial use only**
 
-![小圆录屏的设置面板与可拖动圆形前置摄像头](docs/preview.png)
+Android 10 及以上 · 本地 MP4 · 无联网权限 · 双摄需 Android 11 及以上和设备支持
 
-上图和短片是交互示意，采用虚构的 AI 示例人像。虚线只用于说明拖动方向。实际录制时，画面来自你的手机和已授权的前置摄像头。
+![录制前选择前后双摄、变焦和双声源，录制中分别移动两个圆窗](docs/preview.png)
 
-## 选你想录的内容
+上图为界面示意，使用虚构的 AI 示例人像和绘制的咖啡杯。实际取景来自你授权的摄像头。
 
-| 要做什么 | 前置摄像头 | 麦克风 |
-| --- | --- | --- |
-| 边演示边出镜讲解 | 开 | 开 |
-| 只配旁白 | 关 | 开 |
-| 屏幕加人像，后期配音 | 开 | 关 |
-| 只保存手机操作 | 关 | 关 |
+## 先试录一段
 
-录制结束后，手机画面、圆窗和选用的麦克风音轨会保存在同一个 MP4 文件里。录制中可在通知栏暂停、继续或停止。暂停时计时也会停下。
+1. 打开「小圆录屏」。在「摄像头」选仅屏幕、前置、后置或前后双摄。用预览摆好圆窗，滑杆可分别放大两路画面。
+2. 在「声音来源」选一种模式。想同时录下手机播放声和自己的解说，选「双声源」，建议戴耳机，避免扬声器的声音再次进入麦克风。
+3. 点「开始录屏」。使用摄像头时请允许显示悬浮窗。系统询问录制范围时，选择**整个屏幕**，这样切换应用后圆窗也能入镜。留意通知和私人信息。
+4. 切换到要演示的内容，试录 10 至 20 秒。拖动圆窗，讲几句话，同时播放一段允许内录的声音。
+5. 长按任一圆窗 3 秒或点「停止并保存」。等保存完成后点「查看录像」，也可在相册或 `Movies/小圆录屏` 找到 MP4。正式录制前，先回放确认两路画面和声音。
 
-## 第一次试录
+## 怎样控制
 
-1. 先打开要演示的应用，再打开小圆录屏。首次使用时，前置摄像头和麦克风都关闭，按需要分别打开。
-2. 开启摄像头并授权后，先看预览。可选小、中、大三档，对应屏幕短边的 22%、28%、34%。按住圆窗拖到想放的位置，开始录屏后还可以继续移动。
-3. 点击「开始录屏」。露脸时请按系统提示允许小圆录屏显示在其他应用上方。部分手机会先显示应用列表，请找到「小圆录屏」。允许通知后，可以从通知栏暂停、继续和停止。若未允许通知，请回到应用操作。
-4. 在录屏授权页选择「整个屏幕」。先录约 10 秒，一边说话一边把圆窗从右上拖到左下，然后停止并保存。
-5. 点击「查看录像」，或打开相册里的「小圆录屏」。看一遍录像，确认圆形人像跟随拖动，声音清晰。若只有屏幕，检查是否选择了单个应用，或当前页面是否禁止显示悬浮窗。建议先在手机桌面试录对照。
+| 想做什么 | 操作 |
+| --- | --- |
+| 移开圆窗 | 单指拖动。双摄时两个圆窗各自移动 |
+| 调大或调小圆窗 | 在对应圆窗上双指捏合或张开，也可以选小、中、大预设 |
+| 放大镜头里的细节 | 在主面板分别调整前置和后置的 1× 至 3× 数字变焦。录制中可返回主面板调整，该操作也可能入镜 |
+| 暂停 | 在录制中的任一圆窗上按住不动，满 2 秒暂停，边框变为琥珀色后松手 |
+| 继续 | 暂停时重新按满 2 秒，在 3 秒前松手 |
+| 停止并保存 | 从按下起连续按满 3 秒。录制中会先在第 2 秒暂停，继续按住即可结束 |
+| 没有圆窗时操作 | 在录制通知或应用主面板暂停、继续、停止。通知被关闭时请返回应用 |
 
-## 使用范围
+拖动超出触摸容差或加入第二根手指会取消本次长按。暂停时保留相机预览，计时停止。锁屏会触发停止。
 
-- 视频保存在手机的 `Movies/小圆录屏` 目录，格式为 MP4。应用没有联网权限，也没有上传功能。设备自身的相册同步设置仍然适用。
-- 开启麦克风录入现场声音，不直接采集其他应用的内部音频。暂停录制时仍会保留人像预览。录制过程中锁屏会触发停止。
-- 录制整个屏幕时，屏幕上的消息和操作也可能被录入。请避开私密内容。系统保护的页面可能显示为黑屏，也可能临时隐藏小窗。
-- 建议录制过程中保持手机方向不变。视频尺寸在开始时确定，旋转后可能产生留黑。实际画质和悬浮窗入镜情况需要在目标手机上回放确认。
+## 声音选项
 
-## 稳定性与兼容性
+| 模式 | 写入 MP4 的声音 |
+| --- | --- |
+| 静音 | 无音轨 |
+| 麦克风 | 只收现场声音，包括讲解或外放声 |
+| 手机内录 | 只采集允许录制的应用播放声，不读取麦克风。Android 仍会要求授予录音权限 |
+| 双声源 | 把可采集的手机声音与麦克风混成一条单声道 AAC 音轨，导出后无法分开调节 |
 
-当前为公开试用版。已在一加 12 上验证短片录制和移动圆窗入画，并单独测试了编码器反复启动、保存及读回。不同系统对悬浮窗的处理可能不同，建议重要演示前先试录。[查看测试方法、已知限制和待验证项目](docs/TESTING.md)
+## 兼容性与隐私
 
-## 编译
+- 双摄由 [Android Camera2 并发组合](https://developer.android.com/reference/android/hardware/camera2/CameraManager#getConcurrentCameraIds()) 决定。应用会检查前后镜头组合并等待两路首帧。若启动失败，请先关闭占用镜头的应用或改用单摄。
+- [Android 播放音频采集规则](https://developer.android.com/media/platform/av-capture) 限制了可录的应用和声音类型。部分内容会静音，受保护的页面可能黑屏或隐藏悬浮窗。建议保持录制方向不变，旋转后可能有黑边。
+- 画面与圆窗一起保存在同一个视频里。内录或双声源需要额外临时空间，请为录制和导出留足空间。导出失败时，应用会尽量将视频原片保存在应用专属目录「待恢复录屏」。卸载可能清除这些临时文件。
+- 每次录屏都需要系统授权。应用不申请联网权限、不上传录像，手机相册自身的云同步设置仍然适用。请尊重他人隐私和内容使用权。
 
-项目使用 Java 17 语言级别、Android SDK 36、AGP 9.1.0 和 Gradle 9.5.0。可用 Android Studio 打开包含 settings.gradle 的目录。命令行构建时请设置 ANDROID_HOME，构建环境使用 JDK 21。
+## 开发与验证
+
+使用 Java 17 语言级别、JDK 21 和 Android SDK 36。设置 `ANDROID_HOME` 后可用 Android Studio 打开本项目，或在 Windows 上运行以下命令。音频测试还需要 Node.js。
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:lintDebug
-.\tests\run.ps1
+.\tests\run.ps1 -Seed 734562019 -Cases 100000 -Steps 250
+node tests/audio/run.cjs
 ```
 
-构建输出位于 `app/build/outputs/apk/debug/app-debug.apk`。试用包采用本地 Android 调试签名且关闭调试标志。源码不含签名密钥，自行构建的版本如果使用不同签名，将无法直接覆盖安装。
+安装包生成至 `app/build/outputs/apk/debug/app-debug.apk`。公开试用包采用本地 Android 测试签名，关闭了应用调试标志。项目不包含签名密钥，自行构建时不同签名的 APK 无法直接覆盖已安装版本。
 
-## 代码与验证
-
-- MainActivity 管理权限、预览、设置与录制控制。每次开始都要通过系统录屏授权。
-- FaceBubble 使用 Camera2 和 TextureView 生成圆形预览。录制时使用系统悬浮窗，预览与全屏之间按可移动区域的比例传递坐标。
-- CaptureService 使用 MediaProjection 与 MediaRecorder 生成 H.264 视频，按选择添加 AAC 麦克风音轨。停止后检查视频采样，再通过 MediaStore 发布到相册。
-- 欢迎通过 [Issues](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/issues) 反馈手机型号、系统版本、录制模式和复现步骤。请先移除截图里的通知、账号、面部等隐私信息。
+[测试记录](docs/TESTING.md) 区分了本地自动化测试、设备能力查询和真机录制。欢迎在 [Issues](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/issues) 提供机型、Android 版本、所选模式和复现步骤，请移除私人信息。
 
 ## English
 
-SmallCircle is a native Android screen recorder for tutorials and product walkthroughs. Drag the circular front camera preview away from the controls you want to show. Enable the microphone independently and save everything to one local MP4. Android 10 or later is required. Choose full-screen sharing for the camera overlay. The app has no Internet permission.
+**SmallCircle Recorder** records your Android screen with optional front, rear or simultaneous front and rear camera bubbles. Drag each bubble to move it, pinch to resize it and adjust digital zoom independently. Choose silence, microphone, supported app playback or a mix of both. Choose **Entire screen** when prompted. Hold a bubble for two seconds to pause. To resume, hold again for two seconds and release before three. Hold for three seconds to finish and save a local MP4.
 
-## License
+Android 10 or newer is required. Dual camera requires Android 11 or newer and a supported concurrent camera pair. Audio capture depends on the source app. The interface is mainly in Chinese. [Download the trial APK](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.3.0/SmallCircle-v0.3.0.apk).
 
-原创代码使用 [MIT 许可证](LICENSE)。构建工具 Gradle Wrapper 沿用 [Apache License 2.0](gradle/GRADLE-LICENSE.txt)。
+## 许可 · License
+
+**自 v0.3.0 起，本版源码公开，仅限非商业使用。未经另行书面授权，禁止商用。** 可以在遵守[许可全文](LICENSE)的前提下进行个人学习、非商业修改和免费分享。商业推广、付费服务、商业捆绑等用途须先取得书面授权。
+
+Source available for non-commercial use only. Commercial use requires separate written permission. See [LICENSE](LICENSE). [v0.2.0 的 MIT 授权](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/blob/v0.2.0/LICENSE) 保持有效。Gradle Wrapper 仍遵循 [Apache License 2.0](gradle/GRADLE-LICENSE.txt)。
