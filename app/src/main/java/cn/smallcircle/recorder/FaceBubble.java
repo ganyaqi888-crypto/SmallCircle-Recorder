@@ -63,7 +63,7 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
     private CameraGroup group;
     private int index;
     private float zoom = 1f;
-    private int beauty;
+    private BeautySettings beauty = BeautySettings.OFF;
     private BeautyFilter beautyFilter;
     private HoldGesture hold;
     private float pinchStart, centerX, centerY;
@@ -75,6 +75,7 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
     private WindowManager wm;
     private WindowManager.LayoutParams overlay;
     private Display display;
+    private int appliedRotation = -1;
     private FrameLayout host, bubble;
     private TextureView preview;
     private Stream stream;
@@ -119,13 +120,19 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
                 pause,resume,stop,paused);
     }
 
-    void setZoomRatio(float zoom) { this.zoom = zoom; transform(); }
-    void setBeauty(int amount) {
+    void setZoomRatio(float zoom) {
+        if (this.zoom != zoom && beautyFilter != null) beautyFilter.reset();
+        this.zoom = zoom;
+        transform();
+    }
+    void setBeauty(BeautySettings settings) {
         if (closed || index != 0) return;
-        beauty = Math.max(0, Math.min(100, amount));
+        beauty = settings == null ? BeautySettings.OFF : settings;
         if (beautyFilter != null) beautyFilter.apply(beauty, side);
     }
     void cancelHold() { if (hold!=null) hold.cancel(); }
+    boolean trackingFace() { return beautyFilter != null && beautyFilter.trackingFace(); }
+    boolean brightnessOnly() { return beautyFilter != null && beautyFilter.brightnessOnly(); }
 
     void setPercent(int value) {
         percent=Math.max(12,Math.min(50,value));
@@ -402,7 +409,9 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
     }
 
     @Override public void onDisplayChanged(int id) {
-        if (!closed && id == display.getDisplayId()) layout();
+        if (!closed && id == display.getDisplayId()) {
+            layout();
+        }
     }
     @Override public void onDisplayRemoved(int id) {
         if (!closed && id == display.getDisplayId()) fail();
@@ -420,7 +429,10 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
         float center = side / 2f;
         Matrix matrix = new Matrix();
         matrix.setScale(zoom*w / Math.min(w,h), zoom*h / Math.min(w,h), center, center);
-        matrix.postRotate(-90f * display.getRotation(), center, center);
+        int rotation = display.getRotation();
+        if (rotation != appliedRotation && beautyFilter != null) beautyFilter.reset();
+        appliedRotation = rotation;
+        matrix.postRotate(-90f * rotation, center, center);
         preview.setTransform(matrix);
     }
 
@@ -437,6 +449,8 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
         }
     }
     @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
+        if (!closed && beautyFilter != null && stream != null && stream.texture == texture)
+            beautyFilter.frame();
         if (closed || stream == null || stream.texture != texture || stream.started
                 || texture.getTimestamp() <= 0) return;
         stream.started = true;
@@ -469,6 +483,7 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
 
     private void stopStream() {
         if (stream == null) return;
+        if (beautyFilter != null) beautyFilter.reset();
         stream.stopped = true;
         CAMERA.execute(stream::release);
         stream = null;
@@ -486,7 +501,7 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
         if (hold!=null) hold.cancel();
         main.removeCallbacksAndMessages(null);
         if (beautyFilter != null) {
-            beautyFilter.apply(0, side);
+            beautyFilter.close();
             beautyFilter = null;
         }
         stopStream();

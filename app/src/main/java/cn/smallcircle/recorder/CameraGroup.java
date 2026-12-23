@@ -20,7 +20,7 @@ final class CameraGroup {
     private final BooleanSupplier isPaused;
     private final FaceBubble[] windows = new FaceBubble[2];
     private final float[] zoom = {1f, 1f};
-    private int beauty;
+    private BeautySettings beauty = BeautySettings.OFF;
     private int readyMask, touchedMask;
     private boolean calledReady, mounted, positioned;
     private volatile boolean closed;
@@ -104,6 +104,8 @@ final class CameraGroup {
     }
 
     boolean dual() { return mode == 3; }
+    boolean trackingFace() { return !closed && windows[0] != null && windows[0].trackingFace(); }
+    boolean brightnessOnly() { return !closed && windows[0] != null && windows[0].brightnessOnly(); }
 
     void setSizePreset(int percent) {
         if(closed)return;
@@ -124,9 +126,9 @@ final class CameraGroup {
     void onPreviewResize() {if(!closed && resize!=null)resize.run();}
 
     // Keep the value even while the camera service is waiting for its first surface.
-    void setBeauty(int amount) {
+    void setBeauty(BeautySettings settings) {
         if (closed || (mode != 1 && mode != 3)) return;
-        beauty = Math.max(0, Math.min(100, amount));
+        beauty = settings == null ? BeautySettings.OFF : settings;
         if (windows[0] != null) windows[0].setBeauty(beauty);
     }
 

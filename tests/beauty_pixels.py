@@ -13,13 +13,19 @@ effect = skia.RuntimeEffect.MakeForShader(shader_source)
 rgba = skia.ColorType.kRGBA_8888_ColorType
 
 
-def render(frame, strength, radius):
+def render(frame, strength, radius, shape=(0., 0.), pose=None):
     image = skia.Image.fromarray(frame, colorType=rgba)
     child = image.makeShader(skia.TileMode.kDecal, skia.TileMode.kDecal,
                              skia.SamplingOptions(skia.FilterMode.kLinear))
     builder = skia.RuntimeShaderBuilder(effect)
     builder.setChild("camera", child)
-    builder.setUniform("strength", float(strength))
+    if not isinstance(strength, tuple):
+        strength = (strength, strength)
+    builder.setUniform("controls", [float(x) for x in (*strength, *shape)])
+    coords = pose if pose is not None else (0., 0., 0., 0., 0., 0.)
+    builder.setUniform("eyeLine", [float(x) for x in coords[:4]])
+    builder.setUniform("mouth", [float(x) for x in coords[4:]])
+    builder.setUniform("side", float(frame.shape[1]))
     builder.setUniform("radius", float(radius))
     surface = skia.Surface.MakeRasterN32Premul(image.width(), image.height())
     surface.getCanvas().clear(skia.ColorTRANSPARENT)
@@ -66,5 +72,44 @@ def check():
     print("PASS: shader compilation, 20 synthetic renders and 101 slider levels")
 
 
+def independently():
+    # The red and green values encode the exact source position in pixels.
+    coordinates = np.full((256, 256, 4), 255, dtype=np.uint8)
+    y, x = np.mgrid[0:256, 0:256]
+    coordinates[:, :, 0] = x
+    coordinates[:, :, 1] = y
+    face = (94.5, 98.5, 162.5, 98.5, 128.5, 163.5)
+    assert np.array_equal(render(coordinates, 0, 1, (1, 1)), coordinates)
+    eye = render(coordinates, 0, 1, (0, 1), face)
+    slim = render(coordinates, 0, 1, (1, 0), face)
+    # Source sampled towards each eye means its features appear larger.
+    assert 78 < eye[98, 78, 0] < 83 and 173 < eye[98, 178, 0] < 178
+    assert np.array_equal(eye[130:], coordinates[130:])
+    assert np.array_equal(slim[:105], coordinates[:105])
+    # Cheeks sample outward symmetrically, leaving the mouth alone.
+    assert 61 <= slim[150, 68, 0] < 68 and 188 < slim[150, 188, 0] <= 195
+    assert np.array_equal(slim[:, 111:145], coordinates[:, 111:145])
+    assert np.array_equal(slim[:, :, 1], coordinates[:, :, 1])
+    assert np.array_equal(slim[0], coordinates[0])
+    assert np.array_equal(eye[:, 0], coordinates[:, 0])
+    # Move both eyes down by 50px. Old anchors must not be active.
+    shifted = tuple(n + (50 if i % 2 else 0) for i, n in enumerate(face))
+    moved = render(coordinates, 0, 1, (0, 1), shifted)
+    assert moved[98, 78, 0] == 78 and moved[148, 78, 0] > 78
+    # Full range, both geometry controls up together. Displacements remain
+    # bounded and the image stays continuous across the circular boundary.
+    for n in range(101):
+        warped = render(coordinates, 0, 1.25, (n / 100, n / 100), face)
+        diff = np.abs(warped.astype(int) - coordinates)
+        assert diff.max() <= 6 and not diff[(x-128)**2 + (y-128)**2 > 129**2].any()
+        assert np.diff(warped[:, :, 0].astype(int), axis=1).min() >= 0
+    # Smoothing alone must leave the tone of a flat patch alone.
+    patch = np.full((16, 16, 4), [191, 140, 103, 255], dtype=np.uint8)
+    assert np.array_equal(render(patch, (1, 0), 1.25), patch)
+    assert render(patch, (0, 1), 1.25)[8, 8, 1] > 140
+    print("PASS: directional cheek and eye mappings, loss, motion, isolation and 101 warp levels")
+
+
 if __name__ == "__main__":
     check()
+    independently()

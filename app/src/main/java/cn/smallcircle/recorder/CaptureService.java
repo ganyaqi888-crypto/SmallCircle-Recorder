@@ -33,7 +33,6 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.DisplayMetrics;
 import android.util.Log;
-import android.util.Size;
 import android.view.Display;
 import android.view.Surface;
 import android.widget.Toast;
@@ -52,7 +51,7 @@ public final class CaptureService extends Service {
     static final String TOGGLE = "cn.smallcircle.recorder.TOGGLE";
     static volatile boolean active, paused, recording;
     static volatile int cameraMode, soundMode;
-    static volatile int beauty;
+    static volatile BeautySettings beauty = BeautySettings.OFF;
     static volatile int[] windowSizes = {22, 22};
     static volatile float[] lensZoom = {1f,1f};
     // The activity and camera overlays run on the same main looper. Do not queue
@@ -69,13 +68,14 @@ public final class CaptureService extends Service {
         CameraGroup current = currentGroup.get();
         if (current != null && recording) current.setSizePreset(size);
     }
-    static void updateBeauty(int amount) {
+    static void updateBeauty(BeautySettings settings) {
         CameraGroup current = currentGroup.get();
         if (current == null || !recording || (cameraMode & 1) == 0) return;
-        beauty = Math.max(0, Math.min(100, amount));
+        beauty = settings == null ? BeautySettings.OFF : settings;
         current.setBeauty(beauty);
     }
     static volatile String lastMessage = "";
+    static volatile String videoSize = "";
     static volatile Uri lastUri;
     private static long accrued, runningFrom = -1;
 
@@ -104,6 +104,7 @@ public final class CaptureService extends Service {
     private CameraGroup group;
     private MediaProjection projection;
     private final DisplayMetrics metrics = new DisplayMetrics();
+    private boolean nativeQuality;
     private final Runnable timeout = () -> finish("录屏启动超时，请检查摄像头和录屏授权");
     private final MediaProjection.Callback callback = new MediaProjection.Callback() {
         @Override public void onStop() { finish(null, true); }
@@ -165,13 +166,15 @@ public final class CaptureService extends Service {
         active = owner = true;
         paused = recording = false;
         lastUri = null;
+        videoSize = "";
+        nativeQuality = command.getBooleanExtra("nativeQuality", false);
         lastMessage = "正在准备录屏";
         cameraMode = command.getIntExtra("mode", 0);
         soundMode = command.getIntExtra("sound", 0);
         if (cameraMode < 0 || cameraMode > 3) cameraMode = 0;
         if (soundMode < 0 || soundMode > 3) soundMode = 0;
-        beauty = (cameraMode & 1) == 0 ? 0
-                : Math.max(0, Math.min(100, command.getIntExtra("beauty", 0)));
+        beauty = (cameraMode & 1) == 0 ? BeautySettings.OFF
+                : BeautySettings.from(command.getIntArrayExtra("beauty"));
         int[] sizes = command.getIntArrayExtra("sizes");
         sizes = sizes != null && sizes.length == 2 ? sizes.clone() : new int[]{22, 22};
         for (int i = 0; i < 2; i++) sizes[i] = Math.max(12, Math.min(50, sizes[i]));
@@ -293,36 +296,27 @@ public final class CaptureService extends Service {
         }
     }
 
-    private Size captureSize() {
-        int w = metrics.widthPixels, h = metrics.heightPixels;
-        int min = Math.min(w, h);
-        if (min <= 0) throw new IllegalStateException("Empty display");
-        // Phone displays often exceed the encoder's maximum height at native resolution.
+    private VideoQuality captureQuality() {
+        VideoQuality quality = new VideoQuality(metrics.widthPixels, metrics.heightPixels, nativeQuality);
         try {
             for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
                 if (!info.isEncoder() || !info.isHardwareAccelerated()) continue;
-                for (String type : info.getSupportedTypes()) {
-                    if (!MediaFormat.MIMETYPE_VIDEO_AVC.equalsIgnoreCase(type)) continue;
-                    MediaCodecInfo.VideoCapabilities caps = info.getCapabilitiesForType(type).getVideoCapabilities();
-                    int aw = Math.max(2, caps.getWidthAlignment());
-                    int ah = Math.max(2, caps.getHeightAlignment());
-                    for (int s = Math.min(1080, min); s >= 360; s -= 8) {
-                        int width = (w * s / min / aw) * aw;
-                        int height = (h * s / min / ah) * ah;
-                        if (caps.areSizeAndRateSupported(width, height, FPS)) return new Size(width, height);
+                try {
+                    for (String type : info.getSupportedTypes()) {
+                        if (!MediaFormat.MIMETYPE_VIDEO_AVC.equalsIgnoreCase(type)) continue;
+                        MediaCodecInfo.VideoCapabilities caps = info.getCapabilitiesForType(type).getVideoCapabilities();
+                        quality.consider(caps.getWidthAlignment(), caps.getHeightAlignment(),
+                                caps.getBitrateRange().getLower(), caps.getBitrateRange().getUpper(),
+                                (w, h) -> caps.areSizeAndRateSupported(w, h, FPS));
                     }
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Ignoring an invalid AVC capability report", e);
                 }
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "No usable AVC capability report", e);
         }
-        return reducedSize(720);
-    }
-
-    private Size reducedSize(int target) {
-        int w = metrics.widthPixels, h = metrics.heightPixels;
-        float scale = Math.min(1f, Math.min((float) target / Math.min(w, h), 1920f / Math.max(w, h)));
-        return new Size((int) (w * scale) / 16 * 16, (int) (h * scale) / 16 * 16);
+        return quality;
     }
 
     private ParcelFileDescriptor openVideo() throws IOException {
@@ -364,18 +358,21 @@ public final class CaptureService extends Service {
             }
             if (ending) return;
             error = soundMode == 1 ? "无法启动录制，请检查麦克风是否被占用或尝试关闭麦克风" : "无法启动视频编码，请重新尝试";
-            Size size = captureSize();
-            try {
-                startEncoder(size);
-            } catch (RuntimeException | IOException e) {
-                if (ending || e instanceof DisplayFailure || e instanceof SecurityException) throw e;
-                // Only retry before start() succeeds. Never consume a projection grant twice.
-                Log.w(TAG, "Retrying AVC at a lower resolution", e);
-                if (virtualDisplay != null) virtualDisplay.setSurface(null);
-                releaseEncoder();
-                if (ending) return;
-                output = openVideo();
-                startEncoder(reducedSize(Math.min(size.getWidth(), size.getHeight()) > 720 ? 720 : 480));
+            java.util.List<VideoQuality.Option> attempts = captureQuality().attempts();
+            for (int i = 0; i < attempts.size(); i++) {
+                try {
+                    startEncoder(attempts.get(i));
+                    break;
+                } catch (RuntimeException | IOException e) {
+                    if (ending || started || i + 1 == attempts.size()
+                            || e instanceof DisplayFailure || e instanceof SecurityException) throw e;
+                    // Never consume a projection grant twice. Reuse and resize its display.
+                    Log.w(TAG, "Retrying AVC at a lower bitrate or resolution", e);
+                    if (virtualDisplay != null) virtualDisplay.setSurface(null);
+                    releaseEncoder();
+                    if (ending) return;
+                    output = openVideo();
+                }
             }
             if (!started) return;
             long at = SystemClock.elapsedRealtime();
@@ -414,9 +411,9 @@ public final class CaptureService extends Service {
         DisplayFailure(Throwable cause) { super("No virtual display", cause); }
     }
 
-    private void startEncoder(Size size) throws IOException {
+    private void startEncoder(VideoQuality.Option option) throws IOException {
         if (ending) return;
-        int w = size.getWidth(), h = size.getHeight();
+        int w = option.width, h = option.height;
         recorder = Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(this) : new MediaRecorder();
         if (soundMode == 1) recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
         recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE);
@@ -424,7 +421,7 @@ public final class CaptureService extends Service {
         recorder.setOutputFile(output.getFileDescriptor());
         recorder.setVideoSize(w, h);
         recorder.setVideoFrameRate(FPS);
-        recorder.setVideoEncodingBitRate(Math.max(2_000_000, Math.min(10_000_000, w * h * 4)));
+        recorder.setVideoEncodingBitRate(option.bitRate);
         recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
         if (soundMode == 1) {
             recorder.setAudioChannels(1);
@@ -460,6 +457,7 @@ public final class CaptureService extends Service {
         if (ending) return;
         recorder.start();
         started = true;
+        videoSize = w + " × " + h;
     }
 
     private void releaseEncoder() {

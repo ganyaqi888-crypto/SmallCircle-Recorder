@@ -11,7 +11,11 @@ $api = Join-Path $sdk "platforms\android-36\android.jar"
 if (-not (Test-Path -LiteralPath $api)) { throw "Android SDK platform 36 not found" }
 $project = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $project 'app\src\main\java\cn\smallcircle\recorder'
-$origin = 'FaceBubble.java','CameraGroup.java','HoldGesture.java','BeautyFilter.java' | ForEach-Object { Join-Path $source $_ }
+$origin = @(
+    'FaceBubble.java', 'CameraGroup.java', 'HoldGesture.java', 'BeautyFilter.java',
+    'BeautySettings.java', 'FaceGeometry.java', 'VideoQuality.java'
+) | ForEach-Object { Join-Path $source $_ }
+$unitTests = 'MovementTest.java','FaceGeometryTest.java','VideoQualityTest.java' | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $code = Get-ChildItem -LiteralPath "$PSScriptRoot\mocks" -Filter '*.java' | ForEach-Object {$_.FullName}
 $root = (Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath
 $run = Join-Path $root ('.run-' + [guid]::NewGuid().ToString('N'))
@@ -21,13 +25,18 @@ $timer = [System.Diagnostics.Stopwatch]::StartNew()
 New-Item -ItemType Directory -Path $run | Out-Null
 try {
     New-Item -ItemType Directory -Path $classes,$mocks | Out-Null
-    # Compile production code against the real SDK. Only the test runtime shadows system classes.
-    javac -encoding UTF-8 -classpath $api -d $classes $origin "$PSScriptRoot\MovementTest.java"
+    # The JVM exercises settings and geometry without starting a camera or detector.
+    # The tracker fixture is never compiled into the Android app.
+    javac -encoding UTF-8 -classpath $api -d $classes $origin "$PSScriptRoot\fixtures\FaceTracker.java" $unitTests
     if ($LASTEXITCODE -ne 0) {throw 'Compilation failed'}
     javac -encoding UTF-8 -classpath "$classes;$api" -d $mocks $code
     if ($LASTEXITCODE -ne 0) {throw 'Mock compilation failed'}
     java -ea -cp "$classes;$api" cn.smallcircle.recorder.MovementTest
     if ($LASTEXITCODE -ne 0) {throw 'Size or bounds test failed'}
+    java -ea -cp $classes cn.smallcircle.recorder.FaceGeometryTest
+    if ($LASTEXITCODE -ne 0) {throw 'Face geometry test failed'}
+    java -ea -cp $classes cn.smallcircle.recorder.VideoQualityTest
+    if ($LASTEXITCODE -ne 0) {throw 'Video quality test failed'}
     java -ea -cp "$mocks;$classes;$api" cn.smallcircle.recorder.PositionTest
     if ($LASTEXITCODE -ne 0) {throw 'Position test failed'}
     java -ea -cp "$mocks;$classes;$api" cn.smallcircle.recorder.ControlsTest

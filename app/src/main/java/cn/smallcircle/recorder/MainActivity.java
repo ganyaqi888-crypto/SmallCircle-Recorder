@@ -45,18 +45,23 @@ public final class MainActivity extends Activity {
             "只录允许采集的应用声音，不开启麦克风。",
             "手机声音和麦克风混在一起，建议戴耳机。"};
     private static final int[] PRESETS={22,28,34};
+    private static final String[] EFFECTS={"磨皮","美白","瘦脸","大眼"};
+    private static final String[] EFFECT_KEYS={"beautySmooth","beautyWhite","beautySlim","beautyEyes"};
+    private static final String[] QUALITIES={"高清","原画优先"};
+    private final java.text.NumberFormat percent=java.text.NumberFormat.getPercentInstance();
     private final Handler main=new Handler(Looper.getMainLooper());
     private final TextView[] cameraButtons=new TextView[4], audioButtons=new TextView[4],
             sizeButtons=new TextView[3], zoomLabels=new TextView[2];
     private final SeekBar[] sliders=new SeekBar[2];
     private final LinearLayout[] zoomRows=new LinearLayout[2];
     private SharedPreferences preferences;
-    private LinearLayout beautyPanel, beautyRow;
+    private LinearLayout beautyPanel, beautyOptions;
     private Switch beautySwitch;
-    private SeekBar beautySlider;
-    private TextView beautyValue;
-    private boolean beautyEnabled;
-    private int beautyLevel;
+    private final SeekBar[] beautySliders=new SeekBar[4];
+    private final TextView[] beautyValues=new TextView[4], qualityButtons=new TextView[2];
+    private TextView restoreNatural, qualityNote;
+    private boolean beautyEnabled, nativeQuality;
+    private int[] beautyLevels;
     private FrameLayout sample;
     private LinearLayout adjustments;
     private TextView note, summary, start, pause, playback, tag, hint;
@@ -72,8 +77,8 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         preferences=getPreferences(MODE_PRIVATE);
-        beautyEnabled=preferences.getBoolean("beautyEnabled",false);
-        beautyLevel=Math.max(1,Math.min(100,preferences.getInt("beautyLevel",40)));
+        loadBeauty();
+        nativeQuality=preferences.getBoolean("nativeQuality",false);
         if(state!=null){
             mode=state.getInt("mode");sound=state.getInt("sound");
             pendingMode=state.getInt("pendingMode");pendingSound=state.getInt("pendingSound");
@@ -144,43 +149,88 @@ public final class MainActivity extends Activity {
             t.setTextColor(i==n?WHITE:GREY);button(t,i==n?TEAL:Color.TRANSPARENT,11);
         }
     }
-    private int beautyAmount(){
-        return (mode&1)!=0 && beautyEnabled ? beautyLevel : 0;
+    private void loadBeauty(){
+        beautyEnabled=preferences.getBoolean("beautyEnabled",false);
+        beautyLevels=BeautySettings.natural().toArray();
+        if(!preferences.contains(EFFECT_KEYS[0]) && preferences.contains("beautyLevel")){
+            // Retain the former tone controls without silently enabling face reshaping.
+            int level=Math.max(0,Math.min(100,preferences.getInt("beautyLevel",40)));
+            beautyLevels=new int[]{Math.min(60,level),Math.min(40,level),0,0};
+            saveBeauty();
+        }else{
+            for(int i=0;i<beautyLevels.length;i++)
+                beautyLevels[i]=Math.max(0,Math.min(100,preferences.getInt(EFFECT_KEYS[i],beautyLevels[i])));
+        }
+    }
+    private BeautySettings activeBeauty(){
+        if((mode&1)==0 || !beautyEnabled)return BeautySettings.OFF;
+        if(Build.VERSION.SDK_INT<33)return new BeautySettings(0,beautyLevels[1],0,0);
+        return new BeautySettings(beautyLevels[0],beautyLevels[1],beautyLevels[2],beautyLevels[3]);
     }
     private void applyBeauty(){
-        int amount=beautyAmount();
-        if(preview!=null)preview.setBeauty(amount);
-        else if(CaptureService.recording)CaptureService.updateBeauty(amount);
+        BeautySettings settings=activeBeauty();
+        if(preview!=null)preview.setBeauty(settings);
+        else if(CaptureService.recording)CaptureService.updateBeauty(settings);
+        refreshPreviewLabel();
+    }
+    private void refreshPreviewLabel(){
+        if(preview==null || !previewReady || busy())return;
+        String label="效果预览";
+        if(beautyEnabled && (mode&1)!=0){
+            if(preview.brightnessOnly())label="仅支持提亮";
+            else if(beautyLevels[2]>0 || beautyLevels[3]>0)
+                label=preview.trackingFace()?"已定位人脸":"请正对镜头";
+        }
+        if(!label.contentEquals(tag.getText()))tag.setText(label);
     }
     private void saveBeauty(){
-        preferences.edit().putBoolean("beautyEnabled",beautyEnabled)
-                .putInt("beautyLevel",beautyLevel).apply();
+        SharedPreferences.Editor values=preferences.edit().putBoolean("beautyEnabled",beautyEnabled);
+        for(int i=0;i<beautyLevels.length;i++)values.putInt(EFFECT_KEYS[i],beautyLevels[i]);
+        values.apply();
     }
-    private String beautyLabel(){
-        String style=beautyLevel<30?"轻柔":beautyLevel<65?"自然":"增强";
-        return String.format(java.util.Locale.getDefault(),"%s %d%%",style,beautyLevel);
+    private String beautySummary(){
+        StringBuilder result=new StringBuilder();
+        for(int i=0;i<beautyLevels.length;i++){
+            if(beautySliders[i]==null || beautyLevels[i]==0)continue;
+            if(result.length()!=0)result.append("、");
+            result.append(EFFECTS[i]).append(' ').append(beautyLevels[i]).append('%');
+        }
+        return result.toString();
     }
     private void showBeautyControls(){
         boolean front=(mode&1)!=0, editable=front && (!busy()||CaptureService.recording);
         beautyPanel.setVisibility(front?View.VISIBLE:View.GONE);
         beautySwitch.setEnabled(editable);
         if(beautySwitch.isChecked()!=beautyEnabled)beautySwitch.setChecked(beautyEnabled);
-        beautyRow.setVisibility(beautyEnabled?View.VISIBLE:View.GONE);
-        beautySlider.setEnabled(editable && beautyEnabled);
-        beautySlider.setProgress(beautyLevel);
-        beautyValue.setText(beautyLabel());
+        beautyOptions.setVisibility(beautyEnabled?View.VISIBLE:View.GONE);
+        restoreNatural.setVisibility(beautyEnabled?View.VISIBLE:View.GONE);
+        restoreNatural.setEnabled(editable && beautyEnabled);
+        for(int i=0;i<beautySliders.length;i++)if(beautySliders[i]!=null){
+            beautySliders[i].setEnabled(editable && beautyEnabled);
+            beautySliders[i].setProgress(beautyLevels[i]);
+            beautyValues[i].setText(percent.format(beautyLevels[i]/100.0));
+        }
     }
     private void buildBeautyControls(){
-        // Keep the slider close to the preview so both stay in view on small screens.
+        // Put the four compact controls directly below the live preview.
         beautyPanel=group(LinearLayout.VERTICAL);
         beautyPanel.setBackground(rounded(0xfff1f8f6,14));
         beautyPanel.setPadding(dp(11),dp(5),dp(9),dp(5));
         LinearLayout head=group(LinearLayout.HORIZONTAL);
-        LinearLayout labels=group(LinearLayout.VERTICAL);
-        row(labels,text("前置美颜",14,DARK,true),0);
-        String tip=Build.VERSION.SDK_INT>=33?"提亮肤色，支持时轻磨皮，保留脸型":"当前系统仅支持柔和提亮";
-        row(labels,text(tip,12,GREY,false),3);
-        add(head,labels,0,WRAP,0,0,1);
+        TextView title=text("前置美颜",14,DARK,true);
+        title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        add(head,title,0,WRAP,0,0,1);
+        restoreNatural=text("恢复自然",13,TEAL,true);
+        button(restoreNatural,0xffdcefea,14);
+        restoreNatural.setPadding(dp(10),dp(7),dp(10),dp(7));
+        restoreNatural.setContentDescription("恢复自然美颜预设");
+        restoreNatural.setOnClickListener(v->{
+            beautyLevels=BeautySettings.natural().toArray();
+            showBeautyControls();
+            applyBeauty();
+            saveBeauty();
+        });
+        add(head,restoreNatural,WRAP,WRAP,0,4,0);
         beautySwitch=new Switch(this);
         beautySwitch.setContentDescription("前置美颜");
         beautySwitch.setShowText(false);
@@ -192,34 +242,74 @@ public final class MainActivity extends Activity {
             applyBeauty();
             saveBeauty();
         });
-        head.setOnClickListener(v->{if(beautySwitch.isEnabled())beautySwitch.performClick();});
-        head.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        add(head,beautySwitch,dp(50),dp(48),0,4,0);
+        title.setOnClickListener(v->{if(beautySwitch.isEnabled())beautySwitch.performClick();});
+        add(head,beautySwitch,dp(50),dp(48),0,8,0);
         row(beautyPanel,head,0);
-        beautyRow=group(LinearLayout.HORIZONTAL);
-        add(beautyRow,text("强度",13,DARK,false),WRAP,WRAP,0,0,0);
-        beautySlider=new SeekBar(this);
-        beautySlider.setMin(1);beautySlider.setMax(100);
-        beautySlider.setContentDescription("前置美颜强度");
-        add(beautyRow,beautySlider,0,dp(48),0,2,1);
-        beautyValue=text(beautyLabel(),13,TEAL,true);
-        beautyValue.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        beautyValue.setMinWidth((int)Math.ceil(beautyValue.getPaint().measureText("增强 100%")));
-        add(beautyRow,beautyValue,WRAP,WRAP,0,0,0);
-        beautySlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+        beautyOptions=group(LinearLayout.VERTICAL);
+        for(int i=0;i<EFFECTS.length;i++)if(Build.VERSION.SDK_INT>=33 || i==1)buildBeautyRow(i);
+        String tip=Build.VERSION.SDK_INT>=33
+                ?"瘦脸和大眼需要无遮挡的单人正脸。跟踪丢失后恢复原有轮廓。"
+                :"当前系统仅支持美白提亮。";
+        TextView help=text(tip,12,GREY,false);
+        help.setPadding(0,dp(2),0,dp(6));
+        row(beautyOptions,help,0);
+        row(beautyPanel,beautyOptions,0);
+        row(adjustments,beautyPanel,10);
+    }
+    private void buildBeautyRow(int i){
+        LinearLayout line=group(LinearLayout.HORIZONTAL);
+        add(line,text(EFFECTS[i],13,DARK,false),WRAP,WRAP,0,0,0);
+        SeekBar slider=beautySliders[i]=new SeekBar(this);
+        slider.setMax(100);
+        slider.setContentDescription("前置"+EFFECTS[i]+"强度");
+        add(line,slider,0,dp(42),0,4,1);
+        TextView valueLabel=beautyValues[i]=text("",13,TEAL,true);
+        valueLabel.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        valueLabel.setMinWidth((int)Math.ceil(valueLabel.getPaint().measureText("100%"))+dp(2));
+        add(line,valueLabel,WRAP,WRAP,0,0,0);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             private boolean dragging;
             public void onProgressChanged(SeekBar bar,int value,boolean fromUser){
-                if(!fromUser || !bar.isEnabled() || value==beautyLevel)return;
-                beautyLevel=value;
-                beautyValue.setText(beautyLabel());
+                if(!fromUser || !bar.isEnabled() || value==beautyLevels[i])return;
+                beautyLevels[i]=value;
+                valueLabel.setText(percent.format(value/100.0));
                 applyBeauty();
                 if(!dragging)saveBeauty();
             }
             public void onStartTrackingTouch(SeekBar bar){dragging=true;}
             public void onStopTrackingTouch(SeekBar bar){dragging=false;saveBeauty();}
         });
-        row(beautyPanel,beautyRow,0);
-        row(adjustments,beautyPanel,10);
+        row(beautyOptions,line,0);
+    }
+    private void buildQualityControls(LinearLayout body){
+        LinearLayout box=group(LinearLayout.VERTICAL);
+        box.setBackground(rounded(WHITE,20));box.setPadding(dp(14),dp(10),dp(14),dp(12));
+        LinearLayout line=group(LinearLayout.HORIZONTAL);
+        add(line,text("录屏画质",15,DARK,true),0,WRAP,0,0,2);
+        add(line,picker(qualityButtons,QUALITIES,index->{
+            if(busy())return;
+            nativeQuality=index==1;
+            preferences.edit().putBoolean("nativeQuality",nativeQuality).apply();
+            showQuality();
+        }),0,WRAP,0,6,4);
+        row(box,line,0);
+        qualityNote=text("",12,GREY,false);
+        row(box,qualityNote,6);
+        row(body,box,12);
+    }
+    private void showQuality(){
+        select(qualityButtons,nativeQuality?1:0,busy());
+        String dimensions=CaptureService.videoSize;
+        if(CaptureService.recording && dimensions!=null && !dimensions.isEmpty()){
+            qualityNote.setText("当前录制尺寸　".concat(dimensions));
+        }else{
+            String qualityTip=nativeQuality
+                    ?"优先保留屏幕细节，短边最高 1440 像素，文件较大。"
+                    :"短边最高 1080 像素，实际画质受设备限制。";
+            if(!busy() && CaptureService.lastUri!=null && dimensions!=null && !dimensions.isEmpty())
+                qualityTip+="\n上次录制尺寸　"+dimensions;
+            qualityNote.setText(qualityTip);
+        }
     }
     private void buildPanel(){
         LinearLayout root=group(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -287,6 +377,7 @@ public final class MainActivity extends Activity {
         }
         row(adjustments,text("双指捏合调整圆窗大小，滑杆调节数字变焦。",12,GREY,false),2);
         row(vision,adjustments,0);
+        buildQualityControls(body);
         LinearLayout soundBox=card(body,"声音来源",R.drawable.ic_mic);
         row(soundBox,picker(audioButtons,SOUNDS,this::changeSound),10);
         note=text("",13,GREY,false);row(soundBox,note,9);
@@ -306,7 +397,7 @@ public final class MainActivity extends Activity {
         add(actions,start,0,WRAP,0,0,1);row(footer,actions,8);
         TextView legal=text("仅限非商业使用  ·  Non-commercial use only",11,GREY,false);
         legal.setGravity(Gravity.CENTER);legal.setPadding(0,dp(7),0,dp(3));
-        legal.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("SmallCircle Recorder 0.4.0")
+        legal.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("SmallCircle Recorder 0.5.0")
                 .setMessage("小圆录屏 · 仅限非商业使用\n\n未经权利人另行书面许可，禁止商业使用、售卖、付费捆绑、商业分发或在商业服务中使用本版软件及其修改版。非商业分享与修改须保留许可说明。\n\n本应用没有网络权限，录像保存在手机相册。完整许可和历史版本说明见项目 LICENSE。")
                 .setPositiveButton("知道了",null).show());
         row(footer,legal,0);
@@ -350,15 +441,20 @@ public final class MainActivity extends Activity {
             if(CaptureService.windowSizes!=null)sizes=CaptureService.windowSizes.clone();
             if(mode!=0)zoom=CaptureService.lensZoom.clone();
             if((mode&1)!=0 && live){
-                int amount=CaptureService.beauty;
-                beautyEnabled=amount>0;
-                if(beautyEnabled)beautyLevel=Math.min(100,amount);
+                BeautySettings liveBeauty=CaptureService.beauty;
+                if(liveBeauty!=null && liveBeauty.enabled()){
+                    beautyEnabled=true;
+                    beautyLevels=liveBeauty.toArray();
+                }
+                // A zeroed set can also mean the user is comparing with the original.
+                // Keep the switch and sliders exactly as the user last left them.
             }
         }
         if(!visible||mode==0||locked)dropPreview();
         select(cameraButtons,mode,locked);select(audioButtons,sound,locked);
         adjustments.setVisibility(mode==0?View.GONE:View.VISIBLE);
         showBeautyControls();
+        showQuality();
         int pick=-1;
         for(int i=0;i<3;i++)if(((mode&1)==0||sizes[0]==PRESETS[i])&&((mode&2)==0||sizes[1]==PRESETS[i]))pick=i;
         select(sizeButtons,pick,locked&&!live);
@@ -400,7 +496,7 @@ public final class MainActivity extends Activity {
                 message(current==3?"双摄启动失败，请关闭占用摄像头的应用或选择单摄":"无法打开镜头，请检查权限或镜头占用");
             },null,null,null,()->false);
             preview.setZoomRatios(zoom);
-            preview.setBeauty(beautyAmount());
+            preview.setBeauty(activeBeauty());
             preview.setResizeListener(()->sample.post(()->{if(visible && preview!=null)refresh();}));
             preview.showIn(sample);
         }
@@ -421,8 +517,11 @@ public final class MainActivity extends Activity {
         long seconds=CaptureService.elapsedMs()/1000;
         if(seconds==lastShownSecond)return;
         lastShownSecond=seconds;
-        tag.setText(getString(CaptureService.paused?R.string.elapsed_paused:R.string.elapsed_live,
-                android.text.format.DateUtils.formatElapsedTime(seconds)));
+        String status=getString(CaptureService.paused?R.string.elapsed_paused:R.string.elapsed_live,
+                android.text.format.DateUtils.formatElapsedTime(seconds));
+        String dimensions=CaptureService.videoSize;
+        if(dimensions!=null && !dimensions.isEmpty())status+="　·　"+dimensions;
+        tag.setText(status);
     }
     private final Runnable poll=new Runnable(){
         @Override public void run(){
@@ -436,9 +535,10 @@ public final class MainActivity extends Activity {
             }else if(sawService||(awaiting&&SystemClock.elapsedRealtime()-requestTime>5000)){
                 sawService=awaiting=hideOnStart=false;mode=0;refresh();
             }
-            String state=CaptureService.active+" "+CaptureService.lastMessage;
+            String state=CaptureService.active+" "+CaptureService.lastMessage+" "+CaptureService.videoSize;
             if(!state.equals(lastState)){lastState=state;refresh();}
             if(CaptureService.recording)refreshTime();
+            else refreshPreviewLabel();
             if(visible)main.postDelayed(this,hideOnStart?40:300);
         }
     };
@@ -466,7 +566,8 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTICE);return;
         }
         String details=mode!=0?"请选择「整个屏幕」，让圆窗一起入镜。长按 2 秒暂停，继续按到 3 秒停止。":"将录制整个屏幕。";
-        if(beautyAmount()>0)details+="\n\n前置美颜已开启，"+beautyLabel()+"。";
+        if(activeBeauty().enabled())details+="\n\n前置美颜已开启，"+beautySummary()+"。";
+        if(nativeQuality)details+="\n\n已选原画优先，录像文件可能较大。";
         details+="\n\n"+SOUND_TIPS[sound];
         if((sound&2)!=0)details+=" 部分应用不允许内录。";
         details+="\n\n请留意屏幕上的私人消息。";
@@ -523,7 +624,7 @@ public final class MainActivity extends Activity {
         try{
             startForegroundService(new Intent(this,CaptureService.class).putExtra("data",grant)
                     .putExtra("mode",mode).putExtra("sound",sound).putExtra("sizes",sizes.clone())
-                    .putExtra("beauty",beautyAmount())
+                    .putExtra("beauty",activeBeauty().toArray()).putExtra("nativeQuality",nativeQuality)
                     .putExtra("positions",pos.clone()).putExtra("zoom",zoom.clone()));
         }catch(RuntimeException e){cancel("系统未允许启动录屏，请重新授权");}
     }

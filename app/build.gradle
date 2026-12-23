@@ -6,14 +6,21 @@ android {
         applicationId 'cn.smallcircle.recorder'
         minSdk 29
         targetSdk 36
-        versionCode 4
-        versionName '0.4.0'
+        versionCode 5
+        versionName '0.5.0'
     }
     buildTypes {
         debug { debuggable false }
+    }
+    // Keep a single APK for ARM and x86. Compress the bundled native detector libraries.
+    packaging {
+        jniLibs { useLegacyPackaging = true }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+dependencies {
+    implementation 'com.google.mlkit:face-detection:16.1.7'
 }
