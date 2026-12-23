@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -29,6 +30,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -48,6 +50,13 @@ public final class MainActivity extends Activity {
             sizeButtons=new TextView[3], zoomLabels=new TextView[2];
     private final SeekBar[] sliders=new SeekBar[2];
     private final LinearLayout[] zoomRows=new LinearLayout[2];
+    private SharedPreferences preferences;
+    private LinearLayout beautyPanel, beautyRow;
+    private Switch beautySwitch;
+    private SeekBar beautySlider;
+    private TextView beautyValue;
+    private boolean beautyEnabled;
+    private int beautyLevel;
     private FrameLayout sample;
     private LinearLayout adjustments;
     private TextView note, summary, start, pause, playback, tag, hint;
@@ -62,6 +71,9 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        preferences=getPreferences(MODE_PRIVATE);
+        beautyEnabled=preferences.getBoolean("beautyEnabled",false);
+        beautyLevel=Math.max(1,Math.min(100,preferences.getInt("beautyLevel",40)));
         if(state!=null){
             mode=state.getInt("mode");sound=state.getInt("sound");
             pendingMode=state.getInt("pendingMode");pendingSound=state.getInt("pendingSound");
@@ -132,6 +144,83 @@ public final class MainActivity extends Activity {
             t.setTextColor(i==n?WHITE:GREY);button(t,i==n?TEAL:Color.TRANSPARENT,11);
         }
     }
+    private int beautyAmount(){
+        return (mode&1)!=0 && beautyEnabled ? beautyLevel : 0;
+    }
+    private void applyBeauty(){
+        int amount=beautyAmount();
+        if(preview!=null)preview.setBeauty(amount);
+        else if(CaptureService.recording)CaptureService.updateBeauty(amount);
+    }
+    private void saveBeauty(){
+        preferences.edit().putBoolean("beautyEnabled",beautyEnabled)
+                .putInt("beautyLevel",beautyLevel).apply();
+    }
+    private String beautyLabel(){
+        String style=beautyLevel<30?"轻柔":beautyLevel<65?"自然":"增强";
+        return String.format(java.util.Locale.getDefault(),"%s %d%%",style,beautyLevel);
+    }
+    private void showBeautyControls(){
+        boolean front=(mode&1)!=0, editable=front && (!busy()||CaptureService.recording);
+        beautyPanel.setVisibility(front?View.VISIBLE:View.GONE);
+        beautySwitch.setEnabled(editable);
+        if(beautySwitch.isChecked()!=beautyEnabled)beautySwitch.setChecked(beautyEnabled);
+        beautyRow.setVisibility(beautyEnabled?View.VISIBLE:View.GONE);
+        beautySlider.setEnabled(editable && beautyEnabled);
+        beautySlider.setProgress(beautyLevel);
+        beautyValue.setText(beautyLabel());
+    }
+    private void buildBeautyControls(){
+        // Keep the slider close to the preview so both stay in view on small screens.
+        beautyPanel=group(LinearLayout.VERTICAL);
+        beautyPanel.setBackground(rounded(0xfff1f8f6,14));
+        beautyPanel.setPadding(dp(11),dp(5),dp(9),dp(5));
+        LinearLayout head=group(LinearLayout.HORIZONTAL);
+        LinearLayout labels=group(LinearLayout.VERTICAL);
+        row(labels,text("前置美颜",14,DARK,true),0);
+        String tip=Build.VERSION.SDK_INT>=33?"提亮肤色，支持时轻磨皮，保留脸型":"当前系统仅支持柔和提亮";
+        row(labels,text(tip,12,GREY,false),3);
+        add(head,labels,0,WRAP,0,0,1);
+        beautySwitch=new Switch(this);
+        beautySwitch.setContentDescription("前置美颜");
+        beautySwitch.setShowText(false);
+        beautySwitch.setSwitchMinWidth(dp(44));
+        beautySwitch.setOnCheckedChangeListener((button,on)->{
+            if(on==beautyEnabled || !button.isEnabled())return;
+            beautyEnabled=on;
+            showBeautyControls();
+            applyBeauty();
+            saveBeauty();
+        });
+        head.setOnClickListener(v->{if(beautySwitch.isEnabled())beautySwitch.performClick();});
+        head.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        add(head,beautySwitch,dp(50),dp(48),0,4,0);
+        row(beautyPanel,head,0);
+        beautyRow=group(LinearLayout.HORIZONTAL);
+        add(beautyRow,text("强度",13,DARK,false),WRAP,WRAP,0,0,0);
+        beautySlider=new SeekBar(this);
+        beautySlider.setMin(1);beautySlider.setMax(100);
+        beautySlider.setContentDescription("前置美颜强度");
+        add(beautyRow,beautySlider,0,dp(48),0,2,1);
+        beautyValue=text(beautyLabel(),13,TEAL,true);
+        beautyValue.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        beautyValue.setMinWidth((int)Math.ceil(beautyValue.getPaint().measureText("增强 100%")));
+        add(beautyRow,beautyValue,WRAP,WRAP,0,0,0);
+        beautySlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            private boolean dragging;
+            public void onProgressChanged(SeekBar bar,int value,boolean fromUser){
+                if(!fromUser || !bar.isEnabled() || value==beautyLevel)return;
+                beautyLevel=value;
+                beautyValue.setText(beautyLabel());
+                applyBeauty();
+                if(!dragging)saveBeauty();
+            }
+            public void onStartTrackingTouch(SeekBar bar){dragging=true;}
+            public void onStopTrackingTouch(SeekBar bar){dragging=false;saveBeauty();}
+        });
+        row(beautyPanel,beautyRow,0);
+        row(adjustments,beautyPanel,10);
+    }
     private void buildPanel(){
         LinearLayout root=group(LinearLayout.VERTICAL);root.setGravity(Gravity.CENTER_HORIZONTAL);
         if(Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((view,insets)->{
@@ -163,6 +252,7 @@ public final class MainActivity extends Activity {
         LinearLayout vision=card(body,"摄像头",R.drawable.ic_cam);
         row(vision,picker(cameraButtons,CAMERAS,this::changeCamera),10);
         adjustments=group(LinearLayout.VERTICAL);
+        buildBeautyControls();
         LinearLayout sizeLine=group(LinearLayout.HORIZONTAL);
         add(sizeLine,text("圆窗大小",14,DARK,true),0,WRAP,0,0,1);
         add(sizeLine,picker(sizeButtons,new String[]{"小","中","大"},index->{
@@ -216,7 +306,7 @@ public final class MainActivity extends Activity {
         add(actions,start,0,WRAP,0,0,1);row(footer,actions,8);
         TextView legal=text("仅限非商业使用  ·  Non-commercial use only",11,GREY,false);
         legal.setGravity(Gravity.CENTER);legal.setPadding(0,dp(7),0,dp(3));
-        legal.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("SmallCircle Recorder 0.3.0")
+        legal.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("SmallCircle Recorder 0.4.0")
                 .setMessage("小圆录屏 · 仅限非商业使用\n\n未经权利人另行书面许可，禁止商业使用、售卖、付费捆绑、商业分发或在商业服务中使用本版软件及其修改版。非商业分享与修改须保留许可说明。\n\n本应用没有网络权限，录像保存在手机相册。完整许可和历史版本说明见项目 LICENSE。")
                 .setPositiveButton("知道了",null).show());
         row(footer,legal,0);
@@ -259,10 +349,16 @@ public final class MainActivity extends Activity {
             mode=CaptureService.cameraMode;sound=CaptureService.soundMode;
             if(CaptureService.windowSizes!=null)sizes=CaptureService.windowSizes.clone();
             if(mode!=0)zoom=CaptureService.lensZoom.clone();
+            if((mode&1)!=0 && live){
+                int amount=CaptureService.beauty;
+                beautyEnabled=amount>0;
+                if(beautyEnabled)beautyLevel=Math.min(100,amount);
+            }
         }
         if(!visible||mode==0||locked)dropPreview();
         select(cameraButtons,mode,locked);select(audioButtons,sound,locked);
         adjustments.setVisibility(mode==0?View.GONE:View.VISIBLE);
+        showBeautyControls();
         int pick=-1;
         for(int i=0;i<3;i++)if(((mode&1)==0||sizes[0]==PRESETS[i])&&((mode&2)==0||sizes[1]==PRESETS[i]))pick=i;
         select(sizeButtons,pick,locked&&!live);
@@ -304,6 +400,7 @@ public final class MainActivity extends Activity {
                 message(current==3?"双摄启动失败，请关闭占用摄像头的应用或选择单摄":"无法打开镜头，请检查权限或镜头占用");
             },null,null,null,()->false);
             preview.setZoomRatios(zoom);
+            preview.setBeauty(beautyAmount());
             preview.setResizeListener(()->sample.post(()->{if(visible && preview!=null)refresh();}));
             preview.showIn(sample);
         }
@@ -369,6 +466,7 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTICE);return;
         }
         String details=mode!=0?"请选择「整个屏幕」，让圆窗一起入镜。长按 2 秒暂停，继续按到 3 秒停止。":"将录制整个屏幕。";
+        if(beautyAmount()>0)details+="\n\n前置美颜已开启，"+beautyLabel()+"。";
         details+="\n\n"+SOUND_TIPS[sound];
         if((sound&2)!=0)details+=" 部分应用不允许内录。";
         details+="\n\n请留意屏幕上的私人消息。";
@@ -425,6 +523,7 @@ public final class MainActivity extends Activity {
         try{
             startForegroundService(new Intent(this,CaptureService.class).putExtra("data",grant)
                     .putExtra("mode",mode).putExtra("sound",sound).putExtra("sizes",sizes.clone())
+                    .putExtra("beauty",beautyAmount())
                     .putExtra("positions",pos.clone()).putExtra("zoom",zoom.clone()));
         }catch(RuntimeException e){cancel("系统未允许启动录屏，请重新授权");}
     }

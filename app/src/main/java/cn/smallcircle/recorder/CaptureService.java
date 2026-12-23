@@ -52,6 +52,7 @@ public final class CaptureService extends Service {
     static final String TOGGLE = "cn.smallcircle.recorder.TOGGLE";
     static volatile boolean active, paused, recording;
     static volatile int cameraMode, soundMode;
+    static volatile int beauty;
     static volatile int[] windowSizes = {22, 22};
     static volatile float[] lensZoom = {1f,1f};
     // The activity and camera overlays run on the same main looper. Do not queue
@@ -67,6 +68,12 @@ public final class CaptureService extends Service {
     static void updateWindows(int size) {
         CameraGroup current = currentGroup.get();
         if (current != null && recording) current.setSizePreset(size);
+    }
+    static void updateBeauty(int amount) {
+        CameraGroup current = currentGroup.get();
+        if (current == null || !recording || (cameraMode & 1) == 0) return;
+        beauty = Math.max(0, Math.min(100, amount));
+        current.setBeauty(beauty);
     }
     static volatile String lastMessage = "";
     static volatile Uri lastUri;
@@ -163,6 +170,8 @@ public final class CaptureService extends Service {
         soundMode = command.getIntExtra("sound", 0);
         if (cameraMode < 0 || cameraMode > 3) cameraMode = 0;
         if (soundMode < 0 || soundMode > 3) soundMode = 0;
+        beauty = (cameraMode & 1) == 0 ? 0
+                : Math.max(0, Math.min(100, command.getIntExtra("beauty", 0)));
         int[] sizes = command.getIntArrayExtra("sizes");
         sizes = sizes != null && sizes.length == 2 ? sizes.clone() : new int[]{22, 22};
         for (int i = 0; i < 2; i++) sizes[i] = Math.max(12, Math.min(50, sizes[i]));
@@ -195,6 +204,7 @@ public final class CaptureService extends Service {
                 lensZoom=zoom.clone();
                 currentGroup=new java.lang.ref.WeakReference<>(group);
                 group.setZoomRatios(lensZoom);
+                group.setBeauty(beauty);
                 group.show();
             } else {
                 begin();

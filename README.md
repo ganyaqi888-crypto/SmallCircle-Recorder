@@ -2,15 +2,29 @@
 
 录一段手机教程，让观众同时看到屏幕操作、你的表情和桌上的实物。选择前后双摄后，自拍和后置画面各占一个小圆窗。哪个挡住了操作，就把它拖到别处。
 
-[**下载 Android 试用版 v0.3.0**](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.3.0/SmallCircle-v0.3.0.apk)　·　[更新说明](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/tag/v0.3.0)　·　[校验值](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.3.0/SHA256SUMS.txt)　·　[测试记录](docs/TESTING.md)
+[**下载 Android 试用版 v0.4.0**](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.4.0/SmallCircle-v0.4.0.apk)　·　[更新说明](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/tag/v0.4.0)　·　[校验值](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.4.0/SHA256SUMS.txt)　·　[测试记录](docs/TESTING.md)
 
 **仅限非商业使用 · Non-commercial use only**
 
 Android 10 及以上 · 本地 MP4 · 无联网权限 · 双摄需 Android 11 及以上和设备支持
 
-![录制前选择前后双摄、变焦和双声源，录制中分别移动两个圆窗](docs/preview.png)
+![双摄模式下开启前置美颜，首次开启为自然 40%，后置镜头保持原样](docs/preview.png)
 
 上图为界面示意，使用虚构的 AI 示例人像和绘制的咖啡杯。实际取景来自你授权的摄像头。
+
+## 前置美颜
+
+在「摄像头」选择**前置**或**前后双摄**，打开下方的**前置美颜**。首次开启从「自然 40%」开始。拖动滑杆看实时预览，关掉开关就能和原画比较。选定的开关状态和强度会保存在手机上，下次再用前置时自动恢复。
+
+| 强度 | 建议 |
+| --- | --- |
+| 轻柔 1% 至 29% | 光线充足时，保留更多原始细节 |
+| 自然 30% 至 64% | 可以先用 40% 试录一段讲解 |
+| 增强 65% 至 100% | 想要更明显的柔化时使用，细节会有所减少 |
+
+- 美颜只处理前置圆窗。双摄时，后置镜头拍到的物品和手机屏幕内容保留原色。录制或暂停时可返回主面板调整，无需重开镜头。若不希望操作面板入镜，可先暂停。
+- 支持的 Android 13 及以上设备会对接近肤色的区域轻度磨皮并提亮，尽量保留边缘。滤镜按颜色判断，前置画面里的相似色背景也可能受到影响。Android 10 至 12 或系统不支持该滤镜时，仅对前置圆窗柔和提亮。
+- 不改变五官或脸型。预览和录制悬浮窗使用同一套本地处理逻辑，调整已经录好的视频不在本功能范围内。
 
 ## 先试录一段
 
@@ -68,7 +82,7 @@ node tests/audio/run.cjs
 
 **SmallCircle Recorder** records your Android screen with optional front, rear or simultaneous front and rear camera bubbles. Drag each bubble to move it, pinch to resize it and adjust digital zoom independently. Choose silence, microphone, supported app playback or a mix of both. Choose **Entire screen** when prompted. Hold a bubble for two seconds to pause. To resume, hold again for two seconds and release before three. Hold for three seconds to finish and save a local MP4.
 
-Android 10 or newer is required. Dual camera requires Android 11 or newer and a supported concurrent camera pair. Audio capture depends on the source app. The interface is mainly in Chinese. [Download the trial APK](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.3.0/SmallCircle-v0.3.0.apk).
+Android 10 or newer is required. Dual camera requires Android 11 or newer and a supported concurrent camera pair. Audio capture depends on the source app. Enable **前置美颜** with the front or dual camera selected. The slider starts at 40% and only affects the selfie bubble. Supported Android 13+ devices use skin-tone-aware smoothing and brightening. Older devices use a gentle brightness adjustment. The interface is mainly in Chinese. [Download the trial APK](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.4.0/SmallCircle-v0.4.0.apk).
 
 ## 许可 · License
 

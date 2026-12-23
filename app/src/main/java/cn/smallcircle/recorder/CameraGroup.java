@@ -20,6 +20,7 @@ final class CameraGroup {
     private final BooleanSupplier isPaused;
     private final FaceBubble[] windows = new FaceBubble[2];
     private final float[] zoom = {1f, 1f};
+    private int beauty;
     private int readyMask, touchedMask;
     private boolean calledReady, mounted, positioned;
     private volatile boolean closed;
@@ -122,6 +123,13 @@ final class CameraGroup {
     void setResizeListener(Runnable listener) {resize=listener;}
     void onPreviewResize() {if(!closed && resize!=null)resize.run();}
 
+    // Keep the value even while the camera service is waiting for its first surface.
+    void setBeauty(int amount) {
+        if (closed || (mode != 1 && mode != 3)) return;
+        beauty = Math.max(0, Math.min(100, amount));
+        if (windows[0] != null) windows[0].setBeauty(beauty);
+    }
+
     void setZoomRatios(float[] ratios) {
         if (closed || ratios == null) return;
         for (int i=0;i<2 && i<ratios.length;i++) {
@@ -152,6 +160,7 @@ final class CameraGroup {
             b.bind(this,i);
             b.setPosition(positions[i*2],positions[i*2+1]);
             b.setZoomRatio(zoom[i]);
+            if (i == 0) b.setBeauty(beauty);
             if (box == null) {
                 b.show();
                 if (!closed && pause != null && resume != null && stop != null && isPaused != null)

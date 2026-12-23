@@ -63,6 +63,8 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
     private CameraGroup group;
     private int index;
     private float zoom = 1f;
+    private int beauty;
+    private BeautyFilter beautyFilter;
     private HoldGesture hold;
     private float pinchStart, centerX, centerY;
     private int pinchPercent;
@@ -118,6 +120,11 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
     }
 
     void setZoomRatio(float zoom) { this.zoom = zoom; transform(); }
+    void setBeauty(int amount) {
+        if (closed || index != 0) return;
+        beauty = Math.max(0, Math.min(100, amount));
+        if (beautyFilter != null) beautyFilter.apply(beauty, side);
+    }
     void cancelHold() { if (hold!=null) hold.cancel(); }
 
     void setPercent(int value) {
@@ -205,7 +212,16 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
             bubble.setForeground(rim);
             preview = new TextureView(ui);
             preview.setSurfaceTextureListener(this);
-            bubble.addView(preview, new FrameLayout.LayoutParams(-1, -1));
+            if (index == 0) {
+                // Render the transformed feed separately. The white/amber rim and shadows
+                // belong to the outer view and must not be sampled or softened.
+                FrameLayout feed = new FrameLayout(ui);
+                feed.addView(preview, new FrameLayout.LayoutParams(-1, -1));
+                bubble.addView(feed, new FrameLayout.LayoutParams(-1, -1));
+                beautyFilter = new BeautyFilter(feed, preview);
+            } else {
+                bubble.addView(preview, new FrameLayout.LayoutParams(-1, -1));
+            }
             bubble.setClickable(true);
             main.postDelayed(timeout, 8000);
             displays.registerDisplayListener(this, main);
@@ -272,6 +288,7 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
         side = diameter(Math.min(screen.x, screen.y), percent, dp(48), width, height);
         if (group != null && group.dual() && measured)
             side = Math.min(side, Math.max(1,Math.max(width,height)/2));
+        if (beautyFilter != null) beautyFilter.apply(beauty, side);
         maxX = Math.max(0, width - side);
         maxY = Math.max(0, height - side);
         if (overlay != null) {
@@ -468,6 +485,10 @@ final class FaceBubble implements TextureView.SurfaceTextureListener, DisplayMan
         closed = true;
         if (hold!=null) hold.cancel();
         main.removeCallbacksAndMessages(null);
+        if (beautyFilter != null) {
+            beautyFilter.apply(0, side);
+            beautyFilter = null;
+        }
         stopStream();
         if (displays != null) displays.unregisterDisplayListener(this);
         if (host != null) {
