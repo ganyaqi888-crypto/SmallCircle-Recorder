@@ -22,6 +22,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -60,6 +64,11 @@ public final class MainActivity extends Activity {
     private final SeekBar[] beautySliders=new SeekBar[4];
     private final TextView[] beautyValues=new TextView[4], qualityButtons=new TextView[2];
     private TextView restoreNatural, qualityNote;
+    private LinearLayout privacyRow;
+    private ImageView privacyIcon;
+    private TextView privacyState;
+    private PrivacyNotice privacy=PrivacyNotice.GENERAL;
+    private AlertDialog confirmation, privacyHelp;
     private boolean beautyEnabled, nativeQuality;
     private int[] beautyLevels;
     private FrameLayout sample;
@@ -295,7 +304,63 @@ public final class MainActivity extends Activity {
         row(box,line,0);
         qualityNote=text("",12,GREY,false);
         row(box,qualityNote,6);
+        privacyRow=group(LinearLayout.HORIZONTAL);
+        privacyRow.setMinimumHeight(dp(48));
+        privacyRow.setPadding(dp(10),dp(6),dp(10),dp(6));
+        privacyRow.setFocusable(true);
+        privacyRow.setOnClickListener(v->showPrivacyHelp());
+        privacyIcon=icon(R.drawable.ic_shield);
+        add(privacyRow,privacyIcon,dp(19),dp(19),0,0,0);
+        add(privacyRow,text("录屏隐私保护",14,DARK,true),0,WRAP,0,7,1);
+        privacyState=text("",13,TEAL,true);
+        add(privacyRow,privacyState,WRAP,WRAP,0,4,0);
+        row(box,privacyRow,9);
         row(body,box,12);
+    }
+    private int privacyColor(){return privacy==PrivacyNotice.XIAOMI_OFF?0xff935000:TEAL;}
+    private void readPrivacy(){
+        privacy=PrivacyNotice.detect(Build.MANUFACTURER,Build.BRAND,
+                ()->Settings.Secure.getString(getContentResolver(),"screen_share_protection_on"));
+        int bg=privacy==PrivacyNotice.XIAOMI_OFF?0xfffff3df:0xffedf7f5;
+        privacyRow.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22001c1a),rounded(bg,12),null));
+        privacyIcon.setColorFilter(privacyColor());
+        privacyState.setTextColor(privacyColor());
+        privacyState.setText(privacy.summary().concat("  ›"));
+        privacyRow.setContentDescription("录屏隐私保护，"+privacy.summary()+"，点击查看说明");
+        if(confirmation!=null && confirmation.isShowing())confirmation.setMessage(recordingDetails());
+        if(privacyHelp!=null && privacyHelp.isShowing())privacyHelp.setMessage(privacyDetails());
+    }
+    private String privacyDetails(){
+        String info=privacy.reminder()+"\n\n在要演示的页面试录 5 秒，然后回看相册里的原视频。提高画质无法还原系统或应用已遮挡的内容。";
+        if(privacy.xiaomi()){
+            info+="\n\n打开「隐私与安全」，切到「安全」，再点「电诈防护」→「屏幕共享防护」。不同系统版本的路径可能有差异。小圆录屏不会修改开关。";
+        }else{
+            info+="\n\n可在系统设置中搜索「屏幕共享防护」或「隐私保护」。不同机型的选项可能不同。";
+        }
+        return info;
+    }
+    private void showPrivacyHelp(){
+        if(busy())return;
+        readPrivacy();
+        AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("录屏隐私保护提示")
+                .setMessage(privacyDetails()).setNegativeButton("知道了",null);
+        if(privacy.xiaomi())builder.setPositiveButton("打开隐私设置",(d,w)->openPrivacySettings());
+        privacyHelp=builder.create();
+        privacyHelp.setOnDismissListener(d->{if(privacyHelp==d)privacyHelp=null;});
+        privacyHelp.show();
+    }
+    private void openPrivacySettings(){
+        // The switch page is privileged on HyperOS. Link to the public privacy hub.
+        try{
+            startActivity(new Intent("miui.intent.action.PRIVACY_SETTINGS").setPackage("com.miui.securitycenter"));
+            return;
+        }catch(android.content.ActivityNotFoundException|SecurityException unavailable){
+            message("请在系统设置中搜索「屏幕共享防护」");
+        }
+        try{startActivity(new Intent(Settings.ACTION_SETTINGS));}
+        catch(android.content.ActivityNotFoundException|SecurityException unavailable){
+            message("请手动在设置中查找「屏幕共享防护」");
+        }
     }
     private void showQuality(){
         select(qualityButtons,nativeQuality?1:0,busy());
@@ -397,7 +462,7 @@ public final class MainActivity extends Activity {
         add(actions,start,0,WRAP,0,0,1);row(footer,actions,8);
         TextView legal=text("仅限非商业使用  ·  Non-commercial use only",11,GREY,false);
         legal.setGravity(Gravity.CENTER);legal.setPadding(0,dp(7),0,dp(3));
-        legal.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("SmallCircle Recorder 0.5.0")
+        legal.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("SmallCircle Recorder "+BuildConfig.VERSION_NAME)
                 .setMessage("小圆录屏 · 仅限非商业使用\n\n未经权利人另行书面许可，禁止商业使用、售卖、付费捆绑、商业分发或在商业服务中使用本版软件及其修改版。非商业分享与修改须保留许可说明。\n\n本应用没有网络权限，录像保存在手机相册。完整许可和历史版本说明见项目 LICENSE。")
                 .setPositiveButton("知道了",null).show());
         row(footer,legal,0);
@@ -455,6 +520,7 @@ public final class MainActivity extends Activity {
         adjustments.setVisibility(mode==0?View.GONE:View.VISIBLE);
         showBeautyControls();
         showQuality();
+        privacyRow.setVisibility(locked?View.GONE:View.VISIBLE);
         int pick=-1;
         for(int i=0;i<3;i++)if(((mode&1)==0||sizes[0]==PRESETS[i])&&((mode&2)==0||sizes[1]==PRESETS[i]))pick=i;
         select(sizeButtons,pick,locked&&!live);
@@ -503,6 +569,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();visible=true;
+        if(!busy() || privacyState.getText().length()==0)readPrivacy();
         if(screenPermission!=null)launch();
         else if(!CaptureService.active&&!choosing){
             if(!allowed(Manifest.permission.CAMERA))mode=0;
@@ -533,7 +600,7 @@ public final class MainActivity extends Activity {
                     if(hasControls())moveTaskToBack(true);
                 }
             }else if(sawService||(awaiting&&SystemClock.elapsedRealtime()-requestTime>5000)){
-                sawService=awaiting=hideOnStart=false;mode=0;refresh();
+                sawService=awaiting=hideOnStart=false;mode=0;readPrivacy();refresh();
             }
             String state=CaptureService.active+" "+CaptureService.lastMessage+" "+CaptureService.videoSize;
             if(!state.equals(lastState)){lastState=state;refresh();}
@@ -565,21 +632,36 @@ public final class MainActivity extends Activity {
             notified=true;choosing=true;refresh();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTICE);return;
         }
-        String details=mode!=0?"请选择「整个屏幕」，让圆窗一起入镜。长按 2 秒暂停，继续按到 3 秒停止。":"将录制整个屏幕。";
-        if(activeBeauty().enabled())details+="\n\n前置美颜已开启，"+beautySummary()+"。";
-        if(nativeQuality)details+="\n\n已选原画优先，录像文件可能较大。";
-        details+="\n\n"+SOUND_TIPS[sound];
-        if((sound&2)!=0)details+=" 部分应用不允许内录。";
-        details+="\n\n请留意屏幕上的私人消息。";
-        details+=hasControls()?"可在通知栏暂停或停止。":"通知已关闭，请回到应用暂停或停止。";
+        readPrivacy();
         AlertDialog.Builder ask=new AlertDialog.Builder(this)
-                .setTitle(getString(R.string.setup_summary,CAMERAS[mode],SOUNDS[sound])).setMessage(details)
+                .setTitle(getString(R.string.setup_summary,CAMERAS[mode],SOUNDS[sound])).setMessage(recordingDetails())
                 .setNegativeButton("取消",null).setPositiveButton(sound!=0?"继续":"无声录制",(d,w)->share());
         if(sound==0)ask.setNeutralButton("打开麦克风",(d,w)->{
             if(allowed(Manifest.permission.RECORD_AUDIO)){sound=1;refresh();prepare();}
             else{pendingSound=1;requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},AUDIO_CONFIRM);}
         });
-        ask.show();
+        confirmation=ask.create();
+        confirmation.setOnDismissListener(d->{if(confirmation==d)confirmation=null;});
+        confirmation.show();
+    }
+    private CharSequence recordingDetails(){
+        SpannableStringBuilder details=new SpannableStringBuilder("录屏隐私提示");
+        if(privacy.xiaomi())details.append(" · ").append(privacy.summary());
+        details.setSpan(new StyleSpan(Typeface.BOLD),0,details.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        details.setSpan(new ForegroundColorSpan(privacyColor()),0,details.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        details.append('\n').append(privacy.reminder()).append("\n\n");
+        details.append(mode!=0?"请选择「整个屏幕」，让圆窗一起入镜。长按 2 秒暂停，继续按到 3 秒停止。":"将录制整个屏幕。");
+        if(activeBeauty().enabled())details.append("\n前置美颜已开启，").append(beautySummary()).append("。");
+        if(nativeQuality)details.append("\n已选原画优先，录像文件可能较大。");
+        details.append("\n\n").append(SOUND_TIPS[sound]);
+        if((sound&2)!=0)details.append(" 部分应用不允许内录。");
+        details.append('\n').append(hasControls()?"可在通知栏暂停或停止。":"通知已关闭，请回到应用暂停或停止。");
+        return details;
+    }
+    @Override protected void onDestroy(){
+        if(confirmation!=null)confirmation.dismiss();
+        if(privacyHelp!=null)privacyHelp.dismiss();
+        super.onDestroy();
     }
     private void share(){
         choosing=true;refresh();

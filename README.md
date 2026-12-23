@@ -2,11 +2,21 @@
 
 录一段手机教程，让观众同时看到屏幕操作、你的表情和桌上的实物。选择前后双摄后，自拍和后置画面各占一个小圆窗。哪个挡住了操作，就把它拖到别处。
 
-[**下载 Android 试用版 v0.5.0**](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.5.0/SmallCircle-v0.5.0.apk)　·　[更新说明](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/tag/v0.5.0)　·　[校验值](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.5.0/SHA256SUMS.txt)　·　[测试记录](docs/TESTING.md)
+[**下载 Android 试用版 v0.5.1**](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.5.1/SmallCircle-v0.5.1.apk)　·　[更新说明](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/tag/v0.5.1)　·　[校验值](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.5.1/SHA256SUMS.txt)　·　[测试记录](docs/TESTING.md)
 
 **仅限非商业使用 · Non-commercial use only**
 
 Android 10 及以上 · 本地 MP4 · 无联网权限 · 双摄需 Android 11 及以上和设备支持
+
+## 录屏前先看隐私提示
+
+从 v0.5.1 起，点「录屏画质」下方的「录屏隐私保护」可查看说明。录屏确认框也会提示风险，无需多点一次。建议先用没有私人信息的画面试录 5 秒，再打开本地原视频检查。
+
+- **防护已开启**　微信等敏感应用可能在成片中被模糊。调高分辨率无法恢复已被遮挡的内容。
+- **防护已关闭**　聊天内容和通知可能出现在视频中。避开私人信息，演示结束后建议恢复防护。部分应用仍可能单独限制录制。
+- **状态未知**　系统没有提供可读的开关值。请在手机上检查设置，或试录回看。
+
+小米、Redmi 和 POCO 机型会尝试在本机只读查询屏幕共享防护开关。点「打开隐私设置」后，在支持的系统上选择「安全 → 电诈防护 → 屏幕共享防护」。入口因版本而异，也可在系统设置中搜索。返回面板会刷新状态。其他品牌显示通用提示。应用不会修改系统开关，也不会识别你正在使用的应用或分析聊天内容来判断是否模糊。
 
 ![前置美颜四项独立调节和前后双摄录制示意](docs/preview.png)
 
@@ -91,7 +101,9 @@ node tests/tracker.cjs
 
 **SmallCircle Recorder** records your Android screen with optional front, rear or simultaneous front and rear camera bubbles. Drag each bubble to move it, pinch to resize it and adjust digital zoom independently. Choose silence, microphone, supported app playback or a mix of both. Choose **Entire screen** when prompted. Hold a bubble for two seconds to pause. To resume, hold again for two seconds and release before three. Hold for three seconds to finish and save a local MP4.
 
-Android 10 or newer is required. Dual camera requires Android 11 or newer and a supported concurrent camera pair. Audio capture depends on the source app. Enable **前置美颜** with the front or dual camera selected. On supported Android 13+ devices, the selfie bubble offers separate smoothing, brightening, cheek slimming and eye enlargement controls. Select **恢复自然** to try a subtle preset. Shape adjustments use the bundled on-device detector for a single visible face. Older devices use a gentle brightness adjustment. The interface is mainly in Chinese. [Download the trial APK](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.5.0/SmallCircle-v0.5.0.apk).
+Android 10 or newer is required. Dual camera requires Android 11 or newer and a supported concurrent camera pair. Audio capture depends on the source app. Enable **前置美颜** with the front or dual camera selected. On supported Android 13+ devices, the selfie bubble offers separate smoothing, brightening, cheek slimming and eye enlargement controls. Select **恢复自然** to try a subtle preset. Shape adjustments use the bundled on-device detector for a single visible face. Older devices use a gentle brightness adjustment. The interface is mainly in Chinese. [Download the trial APK](https://github.com/ganyaqi888-crypto/SmallCircle-Recorder/releases/download/v0.5.1/SmallCircle-v0.5.1.apk).
+
+The recording confirmation includes a privacy reminder. On supported Xiaomi, Redmi and POCO devices, the app displays the screen sharing protection setting when readable. It never changes the setting. Check a short test clip before recording a full tutorial.
 
 ## 许可 · License
 

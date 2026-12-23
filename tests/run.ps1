@@ -13,9 +13,9 @@ $project = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $project 'app\src\main\java\cn\smallcircle\recorder'
 $origin = @(
     'FaceBubble.java', 'CameraGroup.java', 'HoldGesture.java', 'BeautyFilter.java',
-    'BeautySettings.java', 'FaceGeometry.java', 'VideoQuality.java'
+    'BeautySettings.java', 'FaceGeometry.java', 'VideoQuality.java', 'PrivacyNotice.java'
 ) | ForEach-Object { Join-Path $source $_ }
-$unitTests = 'MovementTest.java','FaceGeometryTest.java','VideoQualityTest.java' | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$unitTests = 'MovementTest.java','FaceGeometryTest.java','VideoQualityTest.java','PrivacyNoticeTest.java' | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $code = Get-ChildItem -LiteralPath "$PSScriptRoot\mocks" -Filter '*.java' | ForEach-Object {$_.FullName}
 $root = (Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath
 $run = Join-Path $root ('.run-' + [guid]::NewGuid().ToString('N'))
@@ -37,6 +37,8 @@ try {
     if ($LASTEXITCODE -ne 0) {throw 'Face geometry test failed'}
     java -ea -cp $classes cn.smallcircle.recorder.VideoQualityTest
     if ($LASTEXITCODE -ne 0) {throw 'Video quality test failed'}
+    java -ea -cp $classes cn.smallcircle.recorder.PrivacyNoticeTest
+    if ($LASTEXITCODE -ne 0) {throw 'Privacy notice test failed'}
     java -ea -cp "$mocks;$classes;$api" cn.smallcircle.recorder.PositionTest
     if ($LASTEXITCODE -ne 0) {throw 'Position test failed'}
     java -ea -cp "$mocks;$classes;$api" cn.smallcircle.recorder.ControlsTest
